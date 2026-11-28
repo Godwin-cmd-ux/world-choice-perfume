@@ -277,7 +277,7 @@ class InfoMailReplyAttachmentTest extends TestCase
     }
 
     /**
-     * Over the 40M post_max_size in the Dockerfile, PHP throws the whole POST
+     * Over PHP's post_max_size in the Dockerfile, PHP throws the whole POST
      * away including the CSRF token, so the page comes back as a bare 419 with
      * nothing to explain it. The total is checked here to turn that into a
      * message a member can act on.

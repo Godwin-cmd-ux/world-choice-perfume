@@ -6,11 +6,12 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Raise PHP upload limits: the php:8.2-cli defaults (upload_max_filesize=2M,
-# post_max_size=8M) reject typical phone photos. When post_max_size overflows,
-# PHP drops the whole POST including the CSRF token, which surfaces as a
-# "419 Page Expired" error on profile/product picture updates.
-RUN echo "upload_max_filesize = 40M" > /usr/local/etc/php/conf.d/uploads.ini \
-    && echo "post_max_size = 40M" >> /usr/local/etc/php/conf.d/uploads.ini \
+# post_max_size=8M) reject typical phone photos. A 50MB upload limit matches
+# the 50MB validator/client guard; post_max_size stays above it (60M) so form
+# fields plus a valid image never overflow and drop the POST's CSRF token,
+# which used to surface as a bare "419 Page Expired".
+RUN echo "upload_max_filesize = 50M" > /usr/local/etc/php/conf.d/uploads.ini \
+    && echo "post_max_size = 60M" >> /usr/local/etc/php/conf.d/uploads.ini \
     && echo "memory_limit = 256M" >> /usr/local/etc/php/conf.d/uploads.ini \
     && echo "max_execution_time = 120" >> /usr/local/etc/php/conf.d/uploads.ini
 

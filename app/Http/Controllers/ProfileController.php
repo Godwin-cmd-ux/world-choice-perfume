@@ -89,8 +89,11 @@ class ProfileController extends Controller
         // Update local SQLite
         $user->update($validated);
 
-        // Refresh auth session so sidebar shows updated photo immediately
-        auth()->login($user->fresh());
+        // Refresh the in-memory user so the sidebar shows the new photo
+        // immediately. setUser() deliberately leaves the session ID and CSRF
+        // token alone — login() would rotate both and kill every form already
+        // open in another tab (the classic "419 Page Expired" surprise).
+        auth()->setUser($user->fresh());
 
         // The replaced picture is no longer referenced anywhere.
         if (! empty($validated['profile_picture']) && $validated['profile_picture'] !== $previousPicture) {

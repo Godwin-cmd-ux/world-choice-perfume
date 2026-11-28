@@ -3,6 +3,8 @@
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -18,12 +20,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // group. The previous blanket ['*'] exemption switched it off for the
         // whole application, so any cross-site page could submit our forms.
         //
-        // Only the stateless API group is exempt: the mobile app holds no
-        // cookies and authenticates with the X-Staff-Session header, so it can
-        // never present a CSRF token. Nothing else is exempt.
-        $middleware->validateCsrfTokens(except: [
-            'api/*',
-        ]);
+        // The old `api/*` exception also caught the web route POST
+        // /api/customers used by the sale pages, silently disabling its CSRF
+        // check. True mobile endpoints live in routes/api.php, which has no
+        // session or CSRF middleware at all, so they need no exception here.
+        $middleware->validateCsrfTokens();
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
             'branch.access' => \App\Http\Middleware\BranchAccessMiddleware::class,
@@ -41,19 +42,34 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->renderable(function (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Application Error: ' . $e->getMessage(), [
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-                'trace' => $e->getTraceAsString(),
-            ]);
+        // Laravel maps TokenMismatchException to a 419 HttpException before
+        // render callbacks run, so match on the status, not the class. A bare
+        // "419 Page Expired" is almost always a page left open across a
+        // sign-in, sign-out, or session expiry — tell the member what happened
+        // and give them a way back instead of a raw error screen.
+        $exceptions->render(function (HttpException $e, Request $request) {
+            if ($e->getStatusCode() !== 419) {
+                return;
+            }
+
+            $message = 'Your session expired or this page is no longer current. Reload the page and try again.';
+
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'message' => $message,
+                    'session_expired' => true,
+                ], 419);
+            }
+
+            return response()
+                ->view('errors.419', ['message' => $message, 'previousUrl' => url()->previous()], 419);
         });
 
         // An image/post body over the PHP limits (upload_max_filesize = 50M,
-        // post_max_size = 64M) throws PostTooLargeException before validation
+        // post_max_size = 60M) throws PostTooLargeException before validation
         // can run. Render a friendly page telling the user to stay under 50MB
         // instead of a raw 413 error.
-        $exceptions->render(function (\Illuminate\Http\Exceptions\PostTooLargeException $e, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (\Illuminate\Http\Exceptions\PostTooLargeException $e, Request $request) {
             $message = 'The uploaded file is too large. Images must be 50MB or less — please choose a smaller file and try again.';
 
             if ($request->expectsJson()) {
@@ -62,5 +78,13 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return response()
                 ->view('errors.413', ['message' => $message, 'previousUrl' => url()->previous()], 413);
+        });
+
+        $exceptions->renderable(function (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Application Error: ' . $e->getMessage(), [
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+                'trace' => $e->getTraceAsString(),
+            ]);
         });
     })->create();

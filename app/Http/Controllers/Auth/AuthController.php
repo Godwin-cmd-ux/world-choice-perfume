@@ -211,11 +211,17 @@ class AuthController extends Controller
 
     public function logout()
     {
-        session()->forget('staff_access_verified');
-        // Signing out drops the grant too, so the next sign-in still starts
-        // at the secret code — exactly the behaviour the flag alone had.
-        Cookie::queue(Cookie::forget(EnsureStaffAccess::GRANT_COOKIE));
         Auth::logout();
+
+        // A full reset matters here: leaving the old session ID and CSRF
+        // token alive meant a back button could post into a half-signed-out
+        // session and get a bare 419 instead of the login page.
+        session()->invalidate();
+        session()->regenerateToken();
+
+        // Signing out drops the staff-code grant too, so the next sign-in
+        // still starts at the secret code — exactly the old behaviour.
+        Cookie::queue(Cookie::forget(EnsureStaffAccess::GRANT_COOKIE));
 
         return redirect()->route('home');
     }

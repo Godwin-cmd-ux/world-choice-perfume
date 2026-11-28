@@ -21,7 +21,7 @@ class InfoMailController extends Controller
     private const MAX_REPLY_FILE_KILOBYTES = 20480;
 
     /**
-     * Per answer, in bytes. Deliberately under the 40M post_max_size in the
+     * Per answer, in bytes. Deliberately under the PHP post_max_size in the
      * Dockerfile: over that, PHP discards the POST and the CSRF token with it.
      */
     private const MAX_REPLY_TOTAL_BYTES = 31457280;
@@ -245,7 +245,7 @@ class InfoMailController extends Controller
         $files = $request->file('attachments', []);
         $files = is_array($files) ? array_values(array_filter($files)) : [];
 
-        // The total has to stay under the 40M post_max_size set in the
+        // The total has to stay under the PHP post_max_size set in the
         // Dockerfile. Going over it does not produce a validation error, it
         // makes PHP drop the whole POST including the CSRF token, which
         // surfaces as a bare 419 with no clue what went wrong.

@@ -19,7 +19,7 @@ class CcMailController extends CcBaseController
     /** Per file, in kilobytes, as the validator wants it. */
     private const MAX_REPLY_FILE_KILOBYTES = 20480;
 
-    /** Per answer, in bytes — under the 40M post_max_size, or PHP drops the POST. */
+    /** Per answer, in bytes — under PHP's post_max_size, or PHP drops the POST. */
     private const MAX_REPLY_TOTAL_BYTES = 31457280;
 
     /** What a member may attach — judged on the real type, never on the name. */

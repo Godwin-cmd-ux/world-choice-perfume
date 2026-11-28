@@ -382,11 +382,13 @@ class StaffController extends Controller
         }
 
         // If the super admin just changed their own address, refresh the
-        // session so later profile saves still match the account.
+        // in-memory account so later profile saves still match it. setUser()
+        // keeps the session ID and CSRF token intact; login() would rotate
+        // them and expire forms already open in other tabs.
         $signedIn = auth()->user();
         $signedInId = $signedIn?->supabase_id ?? $signedIn?->id ?? auth()->id();
         if ($signedIn && $signedInId && (string) $signedInId === (string) $userId) {
-            auth()->login($signedIn->fresh());
+            auth()->setUser($signedIn->fresh());
         }
 
         return back()->with('success', "Email updated. {$user['name']} now signs in with {$email}.");

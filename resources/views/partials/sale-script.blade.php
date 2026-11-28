@@ -4,6 +4,15 @@
     let paymentRowIndex = 1;
     let bottleRowIndex = 1;
 
+    // Read the token when the request is made, not when the page was rendered.
+    // A page left open while another tab signs in/out would otherwise keep
+    // posting the old token and get a 419 even after the session is healthy.
+    function currentCsrfToken() {
+        return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+            || document.querySelector('input[name="_token"]')?.value
+            || '';
+    }
+
     // Every product line carries its own identity: plain products have an
     // empty volume/variant, a variety line is pre-bound to its bottling, so
     // the cart never has to ask which bottling is being sold.
@@ -241,7 +250,7 @@
             headers: {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                'X-CSRF-TOKEN': currentCsrfToken()
             },
             body: JSON.stringify({ name: name, phone: phone })
         })
