@@ -2,6 +2,9 @@
     @php
         $smScope = new \App\Services\StockManagerScope();
         $stockManagerIsProductsOnly = $smScope->isProductsOnlyStockManager();
+        $stockManagerCanBottle = $smScope->canManageBottleStock();
+        $stockManagerCanOil = $smScope->canManageOilFragranceStock();
+        $stockManagerCanAccessories = $smScope->canManageBottleAccessoriesStock();
         $stockManagerIsKinondoni = $smScope->isKinondoniStockManager();
         $stockManagerIsCrossBranchMonitor = $smScope->isCrossBranchMonitor();
         $stockManagerInCrossBranch = $smScope->inCrossBranchMode();
@@ -83,25 +86,32 @@
             </a>
         @endif
 
-        @unless($stockManagerIsProductsOnly)
+        @if($stockManagerCanBottle)
         <a href="{{ route('stock-manager.bottle-stock') }}"
            class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 {{ request()->routeIs('stock-manager.bottle-stock*', 'stock-manager.bottle-movements', 'stock-manager.bottle-broken') ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30' : 'text-gray-300 hover:bg-gray-700 hover:text-white' }}">
             <i class="fas fa-wine-bottle w-5 text-center"></i>
             <span>Bottle Stock</span>
+            @if($stockManagerIsProductsOnly)
+                <span class="ml-auto text-[10px] text-amber-300">10ml</span>
+            @endif
         </a>
 
+        @if($stockManagerCanOil)
         <a href="{{ route('stock-manager.oil-fragrance') }}"
            class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 {{ request()->routeIs('stock-manager.oil-fragrance*') ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30' : 'text-gray-300 hover:bg-gray-700 hover:text-white' }}">
             <i class="fas fa-flask w-5 text-center"></i>
             <span>Oil Fragrance</span>
         </a>
+        @endif
 
+        @if($stockManagerCanAccessories)
         <a href="{{ route('stock-manager.bottle-accessories.index') }}"
            class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 {{ request()->routeIs('stock-manager.bottle-accessories.*') ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30' : 'text-gray-300 hover:bg-gray-700 hover:text-white' }}">
             <i class="fas fa-cogs w-5 text-center"></i>
             <span>Bottle Accessories</span>
         </a>
-        @endunless
+        @endif
+        @endif
 
         <div class="pt-3 mt-3 border-t border-gray-700">
             <p class="px-3 text-[10px] font-semibold text-gray-500 uppercase tracking-widest mb-2">Transfers</p>

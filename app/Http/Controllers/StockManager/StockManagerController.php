@@ -30,6 +30,41 @@ class StockManagerController extends Controller
         $this->scope = new StockManagerScope($this->supabase);
     }
 
+    /** @return string[] */
+    private function bottleVolumes(?int $branchId = null): array
+    {
+        return $this->scope->allowedBottleVolumes($branchId);
+    }
+
+    /** @return int[] */
+    private function bottleVolumeNumbers(?int $branchId = null): array
+    {
+        return $this->scope->allowedBottleVolumeNumbers($branchId);
+    }
+
+    private function volumeValidationRule(?int $branchId = null): string
+    {
+        return 'required|in:' . implode(',', $this->bottleVolumes($branchId));
+    }
+
+    /** @return array<int, array> */
+    private function filterBottleRows(array $rows, ?int $branchId = null): array
+    {
+        $allowed = $this->bottleVolumeNumbers($branchId);
+
+        return array_values(array_filter($rows, function ($row) use ($allowed) {
+            $volume = $this->bottles->parseVolume((string) ($row['volume'] ?? ''));
+
+            return $volume !== null && in_array($volume, $allowed, true);
+        }));
+    }
+
+    /** A bottle row outside the branch's allowlist cannot be viewed or changed. */
+    private function bottleRecordAllowed(array $stock, ?int $branchId = null): bool
+    {
+        return $this->filterBottleRows([$stock], $branchId) !== [];
+    }
+
     /**
      * Branch whose empty bottles are consumed when bottling oil fragrance
      * entries. Every branch — including Head Quarters-Mikocheni — now
@@ -119,6 +154,9 @@ class StockManagerController extends Controller
     {
         $branchId = $this->scope->activeBranchId();
         $isProductsOnly = $this->scope->isProductsOnlyStockManager();
+        $canManageBottleStock = $this->scope->canManageBottleStock();
+        $canManageOilStock = $this->scope->canManageOilFragranceStock();
+        $bottleVolumes = $this->bottleVolumes($branchId);
         $inCrossBranch = $this->scope->inCrossBranchMode();
         $activeBranchName = $this->scope->activeBranchName();
 
@@ -133,14 +171,17 @@ class StockManagerController extends Controller
         $totalProductTypes = count($productStock);
         $lowStockProducts = count(array_filter($productStock, fn($s) => ($s['quantity'] ?? 0) <= self::LOW_STOCK_THRESHOLD));
 
-        // Bottle stock stats
-        $bottleStock = $isProductsOnly ? [] : $this->supabase->query('bottle_stock', $this->scope->branchParams([
-            'select' => '*',
-        ]));
+        // Bottle stats cover only the volumes this branch may manage: HQ and
+        // other products-based branches see 10ml alone.
+        $bottleStock = $canManageBottleStock
+            ? $this->filterBottleRows($this->supabase->query('bottle_stock', $this->scope->branchParams([
+                'select' => '*',
+            ])), $branchId)
+            : [];
         $totalBottles = array_sum(array_map(fn($b) => $b['quantity'] ?? 0, $bottleStock));
 
         // Oil fragrance stats
-        $oilStock = $isProductsOnly ? [] : $this->supabase->query('oil_fragrance_stock', $this->scope->branchParams([
+        $oilStock = !$canManageOilStock ? [] : $this->supabase->query('oil_fragrance_stock', $this->scope->branchParams([
             'select' => '*',
         ]));
         $totalOilFragrances = array_sum(array_map(fn($o) => $o['quantity'] ?? 0, $oilStock));
@@ -173,15 +214,18 @@ class StockManagerController extends Controller
         ]);
 
         // Recent movements
-        $recentBottleMovements = $isProductsOnly ? [] : $this->loadMovementsWithUser('bottle_stock_movements', $branchId, 5);
-        $recentOilMovements = $isProductsOnly ? [] : $this->loadMovementsWithUser('oil_fragrance_movements', $branchId, 5);
+        $recentBottleMovements = $canManageBottleStock
+            ? $this->filterBottleRows($this->loadMovementsWithUser('bottle_stock_movements', $branchId, 5), $branchId)
+            : [];
+        $recentOilMovements = !$canManageOilStock ? [] : $this->loadMovementsWithUser('oil_fragrance_movements', $branchId, 5);
 
         return view('stock-manager.dashboard', compact(
             'totalProductItems', 'totalProductTypes', 'lowStockProducts',
             'mySalesTodayCount', 'mySalesTodayTotal',
             'totalBottles', 'bottleStock', 'totalOilFragrances', 'oilStock',
             'recentBottleMovements', 'recentOilMovements',
-            'isProductsOnly', 'inCrossBranch', 'activeBranchName',
+            'isProductsOnly', 'canManageBottleStock', 'canManageOilStock', 'bottleVolumes',
+            'inCrossBranch', 'activeBranchName',
             'pendingOrders', 'openOrders', 'ordersToday'
         ));
     }
@@ -1277,9 +1321,11 @@ class StockManagerController extends Controller
             });
         }
 
-        $bottles = array_values($bottles);
+        // A products-based branch only has the 10ml module: hide every other
+        // volume even if older rows exist in its bottle_stock table.
+        $bottles = $this->filterBottleRows($bottles, $branchId);
 
-        $volumes = ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+        $volumes = $this->bottleVolumes($branchId);
         $bottleMap = [];
         $variantLabelMap = [];
         foreach ($bottles as $b) {
@@ -1294,6 +1340,7 @@ class StockManagerController extends Controller
             'bottleMap' => $bottleMap,
             'variantLabelMap' => $variantLabelMap,
             'bottleRecords' => collect($bottles)->map(fn($b) => (object) $b),
+            'canTransferBottleStock' => $this->scope->canTransferBottleStock($branchId),
             'activeBranchName' => $this->scope->activeBranchName(),
             'inCrossBranch' => $this->scope->inCrossBranchMode(),
         ]);
@@ -1310,6 +1357,10 @@ class StockManagerController extends Controller
 
         if (!$stock) {
             return back()->withErrors(['error' => 'Bottle stock record not found.']);
+        }
+
+        if (!$this->bottleRecordAllowed($stock)) {
+            return back()->withErrors(['error' => 'This bottle volume is not available for your branch.']);
         }
 
         return view('stock-manager.bottle-stock-edit', [
@@ -1337,6 +1388,10 @@ class StockManagerController extends Controller
 
         if (!$stock) {
             return back()->withErrors(['error' => 'Bottle stock record not found.'])->withInput();
+        }
+
+        if (!$this->bottleRecordAllowed($stock)) {
+            return back()->withErrors(['error' => 'This bottle volume is not available for your branch.'])->withInput();
         }
 
         $volume = $this->bottles->parseVolume((string) ($stock['volume'] ?? ''));
@@ -1377,6 +1432,10 @@ class StockManagerController extends Controller
             return back()->withErrors(['error' => 'Bottle stock record not found.']);
         }
 
+        if (!$this->bottleRecordAllowed($stock)) {
+            return back()->withErrors(['error' => 'This bottle volume is not available for your branch.']);
+        }
+
         $this->supabase->delete('bottle_stock', ['id' => $id]);
 
         (new \App\Services\AuditService())->recordCriticalAction(
@@ -1400,7 +1459,7 @@ class StockManagerController extends Controller
 
         if ($request->isMethod('post')) {
             $validated = $request->validate([
-                'volume' => 'required|in:6ml,10ml,12ml,30ml,50ml,100ml',
+                'volume' => $this->volumeValidationRule($branchId),
                 'quantity' => 'required|integer|min:1',
                 'reason' => 'nullable|string|max:255',
                 'has_box' => 'nullable|in:yes,no',
@@ -1546,7 +1605,7 @@ class StockManagerController extends Controller
             return redirect()->route('stock-manager.bottle-stock')->with('success', 'Bottle stock added successfully.');
         }
 
-        $volumes = ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+        $volumes = $this->bottleVolumes($branchId);
         return view('stock-manager.bottle-stock-in', ['volumes' => $volumes]);
     }
 
@@ -1556,7 +1615,7 @@ class StockManagerController extends Controller
 
         if ($request->isMethod('post')) {
             $validated = $request->validate([
-                'volume' => 'required|in:6ml,10ml,12ml,30ml,50ml,100ml',
+                'volume' => $this->volumeValidationRule($branchId),
                 'quantity' => 'required|integer|min:1',
                 'reason' => 'nullable|string|max:255',
                 'variant' => 'nullable|string|max:32',
@@ -1613,10 +1672,10 @@ class StockManagerController extends Controller
             return redirect()->route('stock-manager.bottle-stock')->with('success', 'Broken bottles recorded.');
         }
 
-        $volumes = ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+        $volumes = $this->bottleVolumes($branchId);
         return view('stock-manager.bottle-broken', [
             'volumes' => $volumes,
-            'bottleVariants' => $this->bottles->variantStock($branchId),
+            'bottleVariants' => $this->bottles->variantStock($branchId, $this->bottleVolumeNumbers($branchId)),
         ]);
     }
 
@@ -1638,9 +1697,12 @@ class StockManagerController extends Controller
             $params['volume'] = "eq.{$request->volume}";
         }
 
-        $movements = $this->loadMovementsWithUser('bottle_stock_movements', $branchId, 50, $params);
+        $movements = $this->filterBottleRows(
+            $this->loadMovementsWithUser('bottle_stock_movements', $branchId, 50, $params),
+            $branchId
+        );
 
-        $volumes = ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+        $volumes = $this->bottleVolumes($branchId);
         return view('stock-manager.bottle-movements', [
             'movements' => $movements,
             'volumes' => $volumes,

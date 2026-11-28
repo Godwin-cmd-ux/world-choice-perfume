@@ -30,6 +30,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'cashier.approved' => \App\Http\Middleware\EnsureCashierApproved::class,
             'staff.access' => \App\Http\Middleware\EnsureStaffAccess::class,
             'stock-manager.bottle-access' => \App\Http\Middleware\EnsureStockManagerBottleAccess::class,
+            'stock-manager.oil-access' => \App\Http\Middleware\EnsureStockManagerOilAccess::class,
+            'stock-manager.accessories-access' => \App\Http\Middleware\EnsureStockManagerAccessoriesAccess::class,
             'cross-branch.access' => \App\Http\Middleware\EnsureCrossBranchAccess::class,
             'cross-branch.readonly' => \App\Http\Middleware\EnsureCrossBranchReadOnly::class,
             'cashier-cross-branch.access' => \App\Http\Middleware\EnsureCashierCrossBranchAccess::class,

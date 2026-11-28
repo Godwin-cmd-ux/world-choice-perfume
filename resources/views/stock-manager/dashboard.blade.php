@@ -5,6 +5,9 @@
 @section('content')
 @php
     $ordersAvailable = \App\Support\BranchAccess::canAccessOrders(auth()->user()->branch_id, auth()->user()->role);
+    $showBottleStock = $canManageBottleStock ?? !($isProductsOnly ?? false);
+    $showOilStock = $canManageOilStock ?? !($isProductsOnly ?? false);
+    $bottleVolumeText = !empty($bottleVolumes ?? []) ? implode(', ', $bottleVolumes) : 'all volumes';
 @endphp
 @if($ordersAvailable && ($pendingOrders ?? 0) > 0 && !($inCrossBranch ?? false))
     <a href="{{ route('stock-manager.orders.index', ['status' => 'pending']) }}" class="block mb-8 bg-amber-50 border border-amber-300 rounded-xl px-5 py-4 hover:bg-amber-100 transition flex items-center justify-between gap-3">
@@ -42,21 +45,23 @@
         </a>
     </div>
 
-    @unless($isProductsOnly ?? false)
+    @if($showBottleStock)
     {{-- Bottle Stock --}}
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
         <div class="flex items-center justify-between">
             <div>
                 <p class="text-sm font-medium text-gray-500">Total Bottles</p>
                 <p class="text-2xl font-bold text-gray-800 mt-1">{{ number_format($totalBottles) }}</p>
-                <p class="text-xs text-gray-400 mt-1">Across all volumes</p>
+                <p class="text-xs text-gray-400 mt-1">Across {{ $bottleVolumeText }}</p>
             </div>
             <div class="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center">
                 <i class="fas fa-wine-bottle text-amber-500 text-xl"></i>
             </div>
         </div>
     </div>
+    @endif
 
+    @if($showOilStock)
     {{-- Oil Fragrance --}}
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
         <div class="flex items-center justify-between">
@@ -70,7 +75,7 @@
             </div>
         </div>
     </div>
-    @endunless
+    @endif
 
     {{-- My Sales Today: this manager's own sales, never the branch's takings.
          Hidden while monitoring another branch, where sales are read-only. --}}
@@ -103,14 +108,16 @@
             <a href="{{ route('stock-manager.product-stock.entry') }}" class="block text-sm text-white hover:text-emerald-100">
                 <i class="fas fa-plus mr-2"></i> Add Product Stock
             </a>
-            @unless($isProductsOnly ?? false)
+            @if($showBottleStock)
             <a href="{{ route('stock-manager.bottle-stock-in') }}" class="block text-sm text-white hover:text-emerald-100">
                 <i class="fas fa-plus mr-2"></i> Add Bottle Stock
             </a>
+            @endif
+            @if($showOilStock)
             <a href="{{ route('stock-manager.oil-fragrance-stock-in') }}" class="block text-sm text-white hover:text-emerald-100">
                 <i class="fas fa-plus mr-2"></i> Add Oil Fragrance
             </a>
-            @endunless
+            @endif
             @endif
         </div>
     </div>
@@ -144,9 +151,10 @@
 </div>
 @endif
 
-{{-- Bottle Stock Breakdown --}}
-@unless($isProductsOnly ?? false)
+{{-- Bottle / oil breakdown --}}
+@if($showBottleStock || $showOilStock)
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+    @if($showBottleStock)
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
         <h3 class="text-sm font-semibold text-gray-700 uppercase tracking-wider mb-4">
             <i class="fas fa-wine-bottle text-amber-500 mr-2"></i> Bottle Stock by Volume
@@ -167,7 +175,9 @@
             @endforelse
         </div>
     </div>
+    @endif
 
+    @if($showOilStock)
     {{-- Oil Fragrance Breakdown --}}
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
         <h3 class="text-sm font-semibold text-gray-700 uppercase tracking-wider mb-4">
@@ -189,11 +199,12 @@
             @endforelse
         </div>
     </div>
+    @endif
 </div>
-@endunless
+@endif
 
 {{-- Recent Movements --}}
-@unless($isProductsOnly ?? false)
+@if($showBottleStock)
 <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
     <h3 class="text-sm font-semibold text-gray-700 uppercase tracking-wider mb-4">
         <i class="fas fa-history text-gray-400 mr-2"></i> Recent Bottle Movements
@@ -235,5 +246,5 @@
         </table>
     </div>
 </div>
-@endunless
+@endif
 @endsection

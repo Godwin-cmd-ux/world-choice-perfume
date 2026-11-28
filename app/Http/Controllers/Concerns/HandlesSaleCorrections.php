@@ -8,6 +8,7 @@ use App\Services\ProductVarietyStockService;
 use App\Services\SupabaseService;
 use App\Support\BusinessDay;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Same-day correction of a completed sale.
@@ -16,10 +17,12 @@ use Illuminate\Http\Request;
  * window in which its details may still be put right is the business day it
  * was recorded on; after that the receipt is part of the closed day's books.
  *
- * Deleting a sale also undoes the stock it consumed, so the branch is not left
- * short of goods that are no longer sold. Every edit and delete is recorded
- * in the audit trail, the super-admin notification feed and the branch
- * admins' own notification inbox.
+ * Changing a line quantity also moves the goods it represents: a reduction
+ * returns stock and an increase takes more stock out. Empty bottles live in
+ * their own buckets, so they are returned to / taken from the exact bucket
+ * recorded on the original sale movement. Deleting a sale reverses every line
+ * in the same way. Every edit and delete is recorded in the audit trail, the
+ * super-admin notification feed and the branch admins' own notification inbox.
  */
 trait HandlesSaleCorrections
 {
@@ -45,6 +48,14 @@ trait HandlesSaleCorrections
             'limit' => 200,
         ]))->map(fn ($c) => (object) $c);
 
+        $itemSubtotal = 0.0;
+        foreach ($sale['items'] ?? [] as $item) {
+            $itemSubtotal += (float) ($item['total'] ?? ((float) ($item['unit_price'] ?? 0) * (int) ($item['quantity'] ?? 0)));
+        }
+        if ($itemSubtotal <= 0) {
+            $itemSubtotal = (float) ($sale['subtotal'] ?? 0);
+        }
+
         $routes = $this->saleCorrectionRoutes();
 
         return view('partials.sale-edit', [
@@ -52,6 +63,7 @@ trait HandlesSaleCorrections
             'customers' => $customers,
             'routes' => $routes,
             'layout' => $routes['layout'] ?? 'layouts.app',
+            'itemSubtotal' => round($itemSubtotal, 2),
         ]);
     }
 
@@ -68,9 +80,12 @@ trait HandlesSaleCorrections
             'customer_id' => 'nullable|integer',
             'payment_method' => 'required|in:cash,bank_transfer,mobile_payment',
             'payment_summary' => 'nullable|string|max:500',
-            'subtotal' => 'required|numeric|min:0',
+            'subtotal' => 'nullable|numeric|min:0',
             'discount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:2000',
+            'items' => 'nullable|array',
+            'items.*.id' => 'required_with:items|integer',
+            'items.*.quantity' => 'required_with:items|integer|min:1',
         ]);
 
         $supabase = new SupabaseService();
@@ -79,7 +94,20 @@ trait HandlesSaleCorrections
             return back()->withErrors(['customer_id' => 'The selected customer no longer exists.'])->withInput();
         }
 
-        $subtotal = round((float) $validated['subtotal'], 2);
+        $lineChanges = [
+            'errors' => [],
+            'lines' => [],
+            'bottle_details' => [],
+            'subtotal' => (float) ($validated['subtotal'] ?? $sale['subtotal'] ?? 0),
+        ];
+        if (!empty($validated['items'])) {
+            $lineChanges = $this->prepareLineChanges($supabase, $sale, $validated['items']);
+            if ($lineChanges['errors']) {
+                return back()->withErrors($lineChanges['errors'])->withInput();
+            }
+        }
+
+        $subtotal = round($lineChanges['subtotal'], 2);
         $discount = round((float) ($validated['discount'] ?? 0), 2);
         if ($discount > $subtotal) {
             return back()->withErrors(['discount' => 'Discount cannot be greater than the sale amount.'])->withInput();
@@ -98,6 +126,12 @@ trait HandlesSaleCorrections
             $oldValues[$key] = $sale[$key] ?? null;
         }
 
+        $quantityAudit = null;
+        if (!empty($validated['items'])) {
+            $quantityAudit = $this->applyLineChanges($supabase, $sale, $lineChanges['lines'], $lineChanges['bottle_details']);
+            $oldValues['item_quantities'] = $quantityAudit['old'];
+        }
+
         $newValues = [
             'customer_id' => $customerId,
             'payment_method' => $validated['payment_method'],
@@ -112,6 +146,9 @@ trait HandlesSaleCorrections
         $supabase->update('sales', $newValues, ['id' => $sale['id']]);
 
         $auditValues = array_intersect_key($newValues, array_flip($changedKeys));
+        if ($quantityAudit !== null) {
+            $auditValues['item_quantities'] = $quantityAudit['new'];
+        }
         $this->recordCorrection(
             $supabase,
             $sale,
@@ -125,7 +162,7 @@ trait HandlesSaleCorrections
         $routes = $this->saleCorrectionRoutes();
 
         return redirect()->route($routes['index'])
-            ->with('success', "Sale {$sale['sale_number']} updated. Branch admin and super admin have been notified.");
+            ->with('success', "Sale {$sale['sale_number']} updated. Stock and bottles were adjusted and the admins were notified.");
     }
 
     public function destroySale($saleId)
@@ -156,7 +193,7 @@ trait HandlesSaleCorrections
         $routes = $this->saleCorrectionRoutes();
 
         return redirect()->route($routes['index'])
-            ->with('success', "Sale {$sale['sale_number']} deleted. Stock was restored and the admins were notified.");
+            ->with('success', "Sale {$sale['sale_number']} deleted. Stock and bottles were restored and the admins were notified.");
     }
 
     /**
@@ -219,6 +256,352 @@ trait HandlesSaleCorrections
         }
     }
 
+    /**
+     * Match posted quantities to the sale's real lines, calculate the stock
+     * movements they imply and refuse any increase the branch cannot supply.
+     * Nothing is written here, so a failed validation cannot leave half the
+     * receipt's stock changed.
+     */
+    private function prepareLineChanges(SupabaseService $supabase, array $sale, array $postedItems): array
+    {
+        $existing = [];
+        foreach ($sale['items'] ?? [] as $item) {
+            $existing[(int) ($item['id'] ?? 0)] = $item;
+        }
+
+        $errors = [];
+        $wanted = [];
+        foreach ($postedItems as $index => $posted) {
+            $id = (int) ($posted['id'] ?? 0);
+            if ($id <= 0 || !isset($existing[$id])) {
+                $errors["items.{$index}.quantity"] = 'This sale line does not exist.';
+                continue;
+            }
+            if (isset($wanted[$id])) {
+                $errors["items.{$index}.quantity"] = 'This sale line was submitted more than once.';
+                continue;
+            }
+            $wanted[$id] = ['index' => (int) $index, 'quantity' => (int) ($posted['quantity'] ?? 0)];
+        }
+
+        foreach ($existing as $id => $item) {
+            if (!isset($wanted[$id])) {
+                $errors['items'] = 'Every sale line must be included when changing quantities.';
+                break;
+            }
+        }
+
+        if ($errors) {
+            return ['errors' => $errors, 'lines' => [], 'bottle_details' => [], 'subtotal' => 0.0];
+        }
+
+        $bottleDetails = $this->bottleLinesForSale($supabase, $sale, $existing);
+        $lines = [];
+        $productNeeds = [];
+        $varietyNeeds = [];
+        $bottleNeeds = [];
+        $subtotal = 0.0;
+
+        foreach ($existing as $id => $item) {
+            $oldQty = max(0, (int) ($item['quantity'] ?? 0));
+            $newQty = $wanted[$id]['quantity'];
+            $delta = $newQty - $oldQty;
+            $unitPrice = (float) ($item['unit_price'] ?? 0);
+            $productId = (int) ($item['product_id'] ?? 0);
+            $volume = (int) ($item['volume'] ?? 0);
+            $variant = (string) ($item['variant'] ?? '');
+            $index = $wanted[$id]['index'];
+            $isBottle = isset($bottleDetails[$id]);
+
+            $lines[] = [
+                'item' => $item,
+                'index' => $index,
+                'old_qty' => $oldQty,
+                'new_qty' => $newQty,
+                'delta' => $delta,
+                'unit_price' => $unitPrice,
+                'is_bottle' => $isBottle,
+            ];
+
+            $subtotal += round($unitPrice * $newQty, 2);
+
+            if ($delta <= 0) {
+                continue;
+            }
+
+            if ($isBottle) {
+                $detail = $bottleDetails[$id];
+                $key = $detail['volume'] . '|' . $detail['variant'];
+                $bottleNeeds[$key]['quantity'] = ($bottleNeeds[$key]['quantity'] ?? 0) + $delta;
+                $bottleNeeds[$key]['indexes'][] = $index;
+                $bottleNeeds[$key]['detail'] = $detail;
+                continue;
+            }
+
+            if ($productId > 0) {
+                $productNeeds[$productId]['quantity'] = ($productNeeds[$productId]['quantity'] ?? 0) + $delta;
+                $productNeeds[$productId]['indexes'][] = $index;
+            }
+            if ($productId > 0 && $volume > 0 && $variant !== '') {
+                $key = $productId . '|' . $volume . '|' . $variant;
+                $varietyNeeds[$key]['quantity'] = ($varietyNeeds[$key]['quantity'] ?? 0) + $delta;
+                $varietyNeeds[$key]['indexes'][] = $index;
+                $varietyNeeds[$key]['product_id'] = $productId;
+                $varietyNeeds[$key]['volume'] = $volume;
+                $varietyNeeds[$key]['variant'] = $variant;
+            }
+        }
+
+        $branchId = (int) ($sale['branch_id'] ?? 0);
+        $varieties = new ProductVarietyStockService($supabase);
+        $bottles = new BottleStockService($supabase);
+
+        foreach ($productNeeds as $productId => $need) {
+            $stock = $supabase->queryFresh('branch_stock', [
+                'branch_id' => "eq.{$branchId}",
+                'product_id' => "eq.{$productId}",
+                'limit' => 1,
+            ]);
+            if ((int) ($stock[0]['quantity'] ?? 0) < $need['quantity']) {
+                foreach ($need['indexes'] as $index) {
+                    $errors["items.{$index}.quantity"] = 'Insufficient product stock for this quantity increase.';
+                }
+            }
+        }
+
+        foreach ($varietyNeeds as $need) {
+            $stock = $varieties->stockFor($branchId, (int) $need['product_id'], true);
+            $available = (int) ($stock[(int) $need['volume']][$need['variant']] ?? 0);
+            if ($available < $need['quantity']) {
+                foreach ($need['indexes'] as $index) {
+                    $errors["items.{$index}.quantity"] = 'Insufficient stock for this bottle size and variety.';
+                }
+            }
+        }
+
+        foreach ($bottleNeeds as $need) {
+            $detail = $need['detail'];
+            $available = $this->bottleAvailable(
+                $supabase,
+                $bottles,
+                $branchId,
+                (int) $detail['volume'],
+                (string) $detail['variant']
+            );
+            if ($available < $need['quantity']) {
+                foreach ($need['indexes'] as $index) {
+                    $errors["items.{$index}.quantity"] = 'Insufficient empty bottle stock for this quantity increase.';
+                }
+            }
+        }
+
+        return [
+            'errors' => $errors,
+            'lines' => $lines,
+            'bottle_details' => $bottleDetails,
+            'subtotal' => $subtotal,
+        ];
+    }
+
+    /**
+     * Apply the validated quantity changes. Reductions put goods back;
+     * increases take more out. Empty bottle lines use the dedicated bottle
+     * buckets instead of branch_stock.
+     */
+    private function applyLineChanges(SupabaseService $supabase, array $sale, array $lines, array $bottleDetails): array
+    {
+        $branchId = (int) ($sale['branch_id'] ?? 0);
+        $saleNumber = (string) ($sale['sale_number'] ?? '');
+        $actorId = auth()->user()->supabase_id ?? auth()->id();
+        $now = now()->toIso8601String();
+        $varieties = new ProductVarietyStockService($supabase);
+        $bottles = new BottleStockService($supabase);
+        $oldQuantities = [];
+        $newQuantities = [];
+
+        foreach ($lines as $line) {
+            $item = $line['item'];
+            $itemId = (int) ($item['id'] ?? 0);
+            $oldQuantities[$itemId] = $line['old_qty'];
+            $newQuantities[$itemId] = $line['new_qty'];
+
+            if ($line['delta'] === 0) {
+                continue;
+            }
+
+            $supabase->update('sale_items', [
+                'quantity' => $line['new_qty'],
+                'total' => round($line['unit_price'] * $line['new_qty'], 2),
+                'updated_at' => $now,
+            ], ['id' => $itemId]);
+
+            if ($line['is_bottle']) {
+                $detail = $bottleDetails[$itemId];
+                $volume = (int) $detail['volume'];
+                $variant = (string) $detail['variant'];
+                $quantity = abs($line['delta']);
+                $reason = $line['delta'] < 0
+                    ? "Sale {$saleNumber} edited — bottles returned"
+                    : "Sale {$saleNumber} edited — bottles deducted";
+
+                $result = $line['delta'] < 0
+                    ? $bottles->restock($branchId, $volume, $quantity, $reason, $actorId, $variant)
+                    : $bottles->deduct($branchId, $volume, $quantity, $reason, $actorId, $variant);
+
+                if ($result === null) {
+                    Log::warning("Sale {$saleNumber}: could not adjust bottle bucket {$volume}ml ({$variant}).");
+                }
+                continue;
+            }
+
+            $productId = (int) ($item['product_id'] ?? 0);
+            $volume = (int) ($item['volume'] ?? 0);
+            $variant = (string) ($item['variant'] ?? '');
+
+            if ($productId > 0) {
+                $stock = $supabase->queryFresh('branch_stock', [
+                    'branch_id' => "eq.{$branchId}",
+                    'product_id' => "eq.{$productId}",
+                    'limit' => 1,
+                ]);
+                $stockRow = $stock[0] ?? null;
+                if ($stockRow) {
+                    $supabase->update('branch_stock', [
+                        'quantity' => (int) ($stockRow['quantity'] ?? 0) - $line['delta'],
+                        'updated_at' => $now,
+                    ], ['id' => $stockRow['id']]);
+                }
+            }
+
+            if ($productId > 0 && $volume > 0 && $variant !== '') {
+                $varieties->adjust($branchId, $productId, $volume, $variant, -$line['delta']);
+            }
+
+            // A signed, explainable trail: positive when a sale line was
+            // reduced (goods came back), negative when it was increased.
+            $supabase->insert('stock_movements', [
+                'branch_id' => $branchId,
+                'product_id' => $productId,
+                'type' => 'adjustment',
+                'quantity' => -$line['delta'],
+                'unit_price' => $line['unit_price'],
+                'reference_type' => 'sale',
+                'reference_id' => $sale['id'],
+                'performed_by' => $actorId,
+                'notes' => "Sale {$saleNumber} edited — quantity {$line['old_qty']} to {$line['new_qty']}",
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        return ['old' => $oldQuantities, 'new' => $newQuantities];
+    }
+
+    /**
+     * Empty bottle sale items do not carry their volume/variant on sale_items;
+     * the original deduction movement does. Recover it from the sale number so
+     * a correction can hit the same bucket the bottles came from.
+     */
+    private function bottleLinesForSale(SupabaseService $supabase, array $sale, array $items): array
+    {
+        $branchId = (int) ($sale['branch_id'] ?? 0);
+        $volumes = [];
+        $itemQuantities = [];
+
+        foreach ($items as $key => $item) {
+            $name = trim((string) ($item['product']['name'] ?? ''));
+            if (!preg_match('/^Empty Bottle\s+(\d+)\s*ml$/i', $name, $matches)) {
+                continue;
+            }
+            $volume = (int) $matches[1];
+            $itemId = (int) ($item['id'] ?? $key);
+            if ($volume > 0 && $itemId > 0) {
+                $volumes[$volume][] = $itemId;
+                $itemQuantities[$itemId] = (int) ($item['quantity'] ?? 0);
+            }
+        }
+
+        if (!$volumes) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($volumes as $volume => $itemIds) {
+            $moves = $supabase->queryFresh('bottle_stock_movements', [
+                'branch_id' => "eq.{$branchId}",
+                'volume' => "eq.{$volume}ml",
+                'type' => 'eq.stock_out',
+            ]);
+            $origins = array_values(array_filter(
+                $moves,
+                fn ($move) => $this->isOriginalSaleBottleMovement($move, $sale)
+            ));
+            $used = [];
+
+            foreach ($itemIds as $itemId) {
+                $quantity = (int) ($itemQuantities[$itemId] ?? 0);
+                $move = null;
+
+                // When one sale holds several bottle lines of the same size,
+                // match by the quantity first so each line keeps its own
+                // packaging bucket rather than just taking the next movement.
+                foreach ($origins as $offset => $candidate) {
+                    if (!isset($used[$offset]) && (int) ($candidate['quantity'] ?? 0) === $quantity) {
+                        $move = $candidate;
+                        $used[$offset] = true;
+                        break;
+                    }
+                }
+                if ($move === null) {
+                    foreach ($origins as $offset => $candidate) {
+                        if (!isset($used[$offset])) {
+                            $move = $candidate;
+                            $used[$offset] = true;
+                            break;
+                        }
+                    }
+                }
+
+                $variant = (string) ($move['variant'] ?? '');
+                if ($variant === '' && !in_array($volume, BottleStockService::DETAIL_VOLUMES, true)) {
+                    $variant = BottleStockService::VARIANT_PLAIN;
+                }
+                $result[$itemId] = [
+                    'volume' => $volume,
+                    'variant' => $variant,
+                    'movement' => $move,
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    private function isOriginalSaleBottleMovement(array|object $move, array $sale): bool
+    {
+        $move = is_object($move) ? (array) $move : $move;
+        $reason = (string) ($move['reason'] ?? '');
+        $saleNumber = (string) ($sale['sale_number'] ?? '');
+
+        return str_contains($reason, 'Sold as empty bottle')
+            && $saleNumber !== ''
+            && str_contains($reason, $saleNumber);
+    }
+
+    private function bottleAvailable(SupabaseService $supabase, BottleStockService $bottles, int $branchId, int $volume, string $variant): int
+    {
+        if ($variant !== '') {
+            return $bottles->availableVariantQuantity($branchId, $volume, $variant);
+        }
+
+        $rows = $supabase->queryFresh('bottle_stock', [
+            'branch_id' => "eq.{$branchId}",
+            'volume' => "eq.{$bottles->volumeLabel($volume)}",
+        ]);
+
+        return array_sum(array_map(fn ($row) => (int) ($row['quantity'] ?? 0), $rows));
+    }
+
     private function restoreSaleStock(SupabaseService $supabase, array $sale): void
     {
         $branchId = (int) ($sale['branch_id'] ?? 0);
@@ -227,15 +610,35 @@ trait HandlesSaleCorrections
         }
 
         $items = $sale['items'] ?? $supabase->query('sale_items', ['sale_id' => 'eq.' . $sale['id']]);
+        $bottleDetails = $this->bottleLinesForSale($supabase, $sale, $items);
         $varieties = new ProductVarietyStockService($supabase);
         $bottles = new BottleStockService($supabase);
         $actorId = auth()->user()->supabase_id ?? auth()->id();
         $now = now()->toIso8601String();
+        $saleNumber = (string) ($sale['sale_number'] ?? '');
 
         foreach ($items as $item) {
+            $itemId = (int) ($item['id'] ?? 0);
             $productId = (int) ($item['product_id'] ?? 0);
             $quantity = (int) ($item['quantity'] ?? 0);
             if ($productId <= 0 || $quantity <= 0) {
+                continue;
+            }
+
+            // Empty bottles are sold from bottle_stock, never branch_stock.
+            if (isset($bottleDetails[$itemId])) {
+                $detail = $bottleDetails[$itemId];
+                $result = $bottles->restock(
+                    $branchId,
+                    (int) $detail['volume'],
+                    $quantity,
+                    "Sale {$saleNumber} deleted — bottles restored",
+                    $actorId,
+                    (string) $detail['variant']
+                );
+                if ($result === null) {
+                    Log::warning("Sale {$saleNumber}: could not restore bottle bucket on delete.");
+                }
                 continue;
             }
 
@@ -270,36 +673,10 @@ trait HandlesSaleCorrections
                 'reference_type' => 'sale',
                 'reference_id' => $sale['id'],
                 'performed_by' => $actorId,
-                'notes' => "Sale {$sale['sale_number']} deleted — stock restored",
+                'notes' => "Sale {$saleNumber} deleted — stock restored",
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
-
-            // Empty bottles are sold from bottle_stock, not branch_stock. Their
-            // original deduction carries the sale number in its reason, which
-            // is enough to find the bucket to return them to.
-            $productName = (string) ($item['product']['name'] ?? '');
-            if ($volume <= 0 && str_starts_with($productName, 'Empty Bottle ')) {
-                $bottleVolume = (int) filter_var($productName, FILTER_SANITIZE_NUMBER_INT);
-                $moves = $supabase->queryFresh('bottle_stock_movements', [
-                    'branch_id' => "eq.{$branchId}",
-                    'volume' => "eq.{$bottleVolume}ml",
-                ]);
-                foreach ($moves as $move) {
-                    if (!str_contains((string) ($move['reason'] ?? ''), (string) $sale['sale_number'])) {
-                        continue;
-                    }
-                    $bottles->restock(
-                        $branchId,
-                        $bottleVolume,
-                        $quantity,
-                        "Sale {$sale['sale_number']} deleted — bottles restored",
-                        $actorId,
-                        (string) ($move['variant'] ?? '')
-                    );
-                    break;
-                }
-            }
         }
     }
 
@@ -354,7 +731,7 @@ trait HandlesSaleCorrections
                 ]);
             }
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Sale correction: branch admin notification failed: ' . $e->getMessage());
+            Log::warning('Sale correction: branch admin notification failed: ' . $e->getMessage());
         }
     }
 }

@@ -302,8 +302,9 @@ class NavigationCountsService
             'status' => 'eq.in_transit',
         ];
 
-        // A products-only branch only receives Product Stock; mirror the
-        // incoming page filter so the badge cannot count hidden bottle rows.
+        // A products-based branch uses its own 10ml Bottle Stock but does not
+        // receive stock transfers; mirror the incoming page filter so the badge
+        // cannot count hidden bottle rows.
         if ($scope->isProductsOnlyStockManager()) {
             $incoming['stock_type'] = 'eq.product';
         }

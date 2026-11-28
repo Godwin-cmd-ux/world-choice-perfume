@@ -6,7 +6,8 @@
  *   Dashboard
  *   ── Stock Management ── Sales · Orders · Products · Product Stock
  *      (Kinondoni monitor only) Cross-Branch Stock
- *      (autonomous branches) Bottle Stock · Oil Fragrance · Bottle Accessories
+ *      Bottle Stock (10ml only for products-based branches)
+ *      (autonomous branches) Oil Fragrance · Bottle Accessories
  *   ── Transfers ── Stock Transfers · Pending Incoming Stock
  *      (Kinondoni only) Returned Stock · Returned Items
  *   ── Account ── Profile · Logout
@@ -99,9 +100,11 @@ const STOCK_ITEMS: NavItem[] = [
 
 const CROSS_BRANCH_ITEM: NavItem = { label: 'Cross-Branch Stock', icon: 'git-branch-outline', href: '/sm/cross-branch' };
 
-/** Autonomous branches only — the blade's @unless(productsOnly) block. */
-const BOTTLE_ITEMS: NavItem[] = [
-  { label: 'Bottle Stock', icon: 'wine-outline', href: '/sm/bottle-stock' },
+/** Every branch gets Bottle Stock; products-based branches see 10ml only. */
+const BOTTLE_ITEM: NavItem = { label: 'Bottle Stock', icon: 'wine-outline', href: '/sm/bottle-stock' };
+
+/** Autonomous branches only — the blade's oil/accessories capability gates. */
+const FULL_STOCK_ITEMS: NavItem[] = [
   { label: 'Oil Fragrance', icon: 'flask-outline', href: '/sm/oil-fragrance' },
   { label: 'Bottle Accessories', icon: 'construct-outline', href: '/sm/accessories' },
 ];
@@ -124,6 +127,9 @@ export function SmSidebar() {
   const slide = useRef(new Animated.Value(-340)).current;
 
   const productsOnly = scope?.is_products_only ?? false;
+  const canBottleStock = scope?.can_bottle_stock ?? true;
+  const canOilFragrance = scope?.can_oil_fragrance ?? !productsOnly;
+  const canBottleAccessories = scope?.can_bottle_accessories ?? !productsOnly;
   const canMonitor = scope?.can_monitor_cross_branch ?? false;
   const canReturnedStock = scope?.can_returned_stock ?? false;
   const inCrossBranch = scope?.in_cross_branch ?? false;
@@ -213,7 +219,9 @@ export function SmSidebar() {
               </View>
               {(canUseOrderModule() ? STOCK_ITEMS : STOCK_ITEMS.filter((item) => item.href !== '/sm/orders')).map(renderItem)}
               {canMonitor ? renderItem(CROSS_BRANCH_ITEM) : null}
-              {!productsOnly ? BOTTLE_ITEMS.map(renderItem) : null}
+              {canBottleStock ? renderItem(BOTTLE_ITEM) : null}
+              {canOilFragrance ? renderItem(FULL_STOCK_ITEMS[0]) : null}
+              {canBottleAccessories ? renderItem(FULL_STOCK_ITEMS[1]) : null}
 
               <View style={styles.group}>
                 <Text style={styles.groupLabel}>Transfers</Text>

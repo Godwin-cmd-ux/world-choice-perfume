@@ -166,10 +166,10 @@ class BottleStockService
      * Per-variant bottle stock for every supported volume.
      * Returns [volume => [variant => quantity, ...]].
      */
-    public function variantStock(int $branchId): array
+    public function variantStock(int $branchId, ?array $volumes = null): array
     {
         $map = [];
-        foreach (self::VOLUMES as $volume) {
+        foreach ($volumes ?? self::VOLUMES as $volume) {
             $map[$volume] = [];
             foreach ($this->variantBuckets($volume) as $key) {
                 $map[$volume][$key] = 0;
@@ -182,7 +182,7 @@ class BottleStockService
 
         foreach ($rows as $row) {
             $volume = $this->parseVolume((string) ($row['volume'] ?? ''));
-            if ($volume === null) {
+            if ($volume === null || !isset($map[$volume])) {
                 continue;
             }
             $variant = (string) ($row['variant'] ?? self::VARIANT_PLAIN);

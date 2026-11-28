@@ -9,8 +9,9 @@ use Illuminate\Http\Request;
  * JSON twin of the Bottle Stock screens.
  *
  * Every route is gated by assertBottleAccess — the stateless twin of the
- * website's `stock-manager.bottle-access` middleware — so a products-based
- * branch gets the same 403 its website sees.
+ * website's `stock-manager.bottle-access` middleware. Both branch categories
+ * may use Bottle Stock; a products-based branch is limited to 10ml, mirrored
+ * by the volume allowlist on every list, form and write.
  */
 class SmBottleStockController extends SmBaseController
 {
@@ -32,11 +33,11 @@ class SmBottleStockController extends SmBaseController
             });
         }
 
-        $records = array_values($records);
+        $records = $this->filterByAllowedBottleVolumes($records, $request);
 
         // Per-volume totals plus a per-record variant label, exactly like the
         // website's bottleMap / variantLabelMap.
-        $volumes = ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+        $volumes = $this->allowedBottleVolumes($request);
         $bottleMap = [];
         $variantLabelMap = [];
         foreach ($records as $b) {
@@ -69,6 +70,8 @@ class SmBottleStockController extends SmBaseController
             $this->fail(['error' => 'Bottle stock record not found.']);
         }
 
+        $this->assertBottleVolumeAllowed($request, $stock);
+
         return response()->json(['record' => $stock]);
     }
 
@@ -95,6 +98,8 @@ class SmBottleStockController extends SmBaseController
         if (! $stock) {
             $this->fail(['error' => 'Bottle stock record not found.']);
         }
+
+        $this->assertBottleVolumeAllowed($request, $stock);
 
         $volume = $this->bottles->parseVolume((string) ($stock['volume'] ?? ''));
         $variant = (string) ($stock['variant'] ?? 'plain');
@@ -137,6 +142,8 @@ class SmBottleStockController extends SmBaseController
             $this->fail(['error' => 'Bottle stock record not found.']);
         }
 
+        $this->assertBottleVolumeAllowed($request, $stock);
+
         $this->supabase->delete('bottle_stock', ['id' => $id]);
 
         (new AuditService)->recordCriticalAction(
@@ -161,9 +168,10 @@ class SmBottleStockController extends SmBaseController
         $this->assertWritable($request);
 
         $branchId = $this->ownBranchId($request);
+        $volumes = $this->allowedBottleVolumes($request);
 
         $validated = $request->validate([
-            'volume' => 'required|in:6ml,10ml,12ml,30ml,50ml,100ml',
+            'volume' => 'required|in:' . implode(',', $volumes),
             'quantity' => 'required|integer|min:1',
             'reason' => 'nullable|string|max:255',
             'has_box' => 'nullable|in:yes,no',
@@ -309,8 +317,9 @@ class SmBottleStockController extends SmBaseController
         $branchId = $this->ownBranchId($request);
 
         return response()->json([
-            'volumes' => ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'],
-            'bottleVariants' => $this->bottles->variantStock($branchId),
+            'volumes' => $this->allowedBottleVolumes($request),
+            'bottleVariants' => $this->bottles->variantStock($branchId, $this->allowedBottleVolumeNumbers($request)),
+            'scope' => $this->scopePayload($request),
         ]);
     }
 
@@ -321,9 +330,10 @@ class SmBottleStockController extends SmBaseController
         $this->assertWritable($request);
 
         $branchId = $this->ownBranchId($request);
+        $volumes = $this->allowedBottleVolumes($request);
 
         $validated = $request->validate([
-            'volume' => 'required|in:6ml,10ml,12ml,30ml,50ml,100ml',
+            'volume' => 'required|in:' . implode(',', $volumes),
             'quantity' => 'required|integer|min:1',
             'reason' => 'nullable|string|max:255',
             'variant' => 'nullable|string|max:32',
@@ -400,10 +410,11 @@ class SmBottleStockController extends SmBaseController
         }
 
         $movements = $this->loadMovementsWithUser('bottle_stock_movements', $this->activeBranchId($request), 50, $params);
+        $movements = $this->filterByAllowedBottleVolumes($movements, $request);
 
         return response()->json([
             'movements' => $movements,
-            'volumes' => ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'],
+            'volumes' => $this->allowedBottleVolumes($request),
             'scope' => $this->scopePayload($request),
         ]);
     }

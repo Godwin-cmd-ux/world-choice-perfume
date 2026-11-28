@@ -10,9 +10,9 @@ use Tests\TestCase;
  * Low-stock alerts for the stock admin.
  *
  * Thresholds are deliberately different: a brand product alerts AT two, while
- * bottles and oil fragrances alert only BELOW 100 and 2. Products-only branches
- * and Head Quarters-Mikocheni do not use the bottle/oil modules, so rows from
- * those branches must never produce those alerts.
+ * bottles and oil fragrances alert only BELOW 100 and 2. Products-based branches
+ * (Head Quarters-Mikocheni included) use only 10ml bottles: their 10ml rows do
+ * alert, but other bottle volumes and all oil rows stay out of the feed.
  */
 class StockNotificationServiceTest extends TestCase
 {
@@ -22,7 +22,7 @@ class StockNotificationServiceTest extends TestCase
         $this->resetSyncGuard();
     }
 
-    public function test_it_alerts_at_the_thresholds_and_skips_bottle_exempt_branches(): void
+    public function test_it_alerts_at_the_thresholds_and_limits_products_based_branches_to_ten_ml(): void
     {
         $supabase = $this->fakeSupabase();
 
@@ -32,6 +32,8 @@ class StockNotificationServiceTest extends TestCase
             'brand:8:1',
             'brand:9:2',
             'bottle:8:50:plain',
+            'bottle:9:10:plain',
+            'bottle:10:10:plain',
             'oil:8:5',
         ], $this->alertKeys($supabase->notifications));
 
@@ -47,7 +49,7 @@ class StockNotificationServiceTest extends TestCase
         $service->sync();
         $service->sync();
 
-        $this->assertCount(4, $supabase->notifications);
+        $this->assertCount(6, $supabase->notifications);
     }
 
     public function test_a_read_alert_is_not_recreated_while_stock_stays_low(): void
@@ -64,7 +66,7 @@ class StockNotificationServiceTest extends TestCase
         $this->resetSyncGuard();
         (new StockNotificationService($supabase))->sync();
 
-        $this->assertCount(4, $supabase->notifications);
+        $this->assertCount(6, $supabase->notifications);
         $this->assertTrue(array_reduce($supabase->notifications, fn ($all, $n) => $all && $n['is_read'], true));
     }
 
@@ -91,7 +93,7 @@ class StockNotificationServiceTest extends TestCase
             public array $branches = [
                 ['id' => 8, 'name' => 'Dodoma branch', 'category' => 'autonomous'],
                 ['id' => 9, 'name' => 'Products Only branch', 'category' => 'products_based'],
-                ['id' => 10, 'name' => 'Head Quarters-Mikocheni', 'category' => 'autonomous'],
+                ['id' => 10, 'name' => 'Head Quarters-Mikocheni', 'category' => 'products_based'],
             ];
 
             /** @var array<int, array> */
@@ -113,6 +115,8 @@ class StockNotificationServiceTest extends TestCase
                 ['id' => 2, 'branch_id' => 8, 'volume' => '30ml', 'variant' => 'no_box', 'quantity' => 100],
                 ['id' => 3, 'branch_id' => 9, 'volume' => '50ml', 'variant' => 'plain', 'quantity' => 10],
                 ['id' => 4, 'branch_id' => 10, 'volume' => '50ml', 'variant' => 'plain', 'quantity' => 10],
+                ['id' => 5, 'branch_id' => 9, 'volume' => '10ml', 'variant' => 'plain', 'quantity' => 10],
+                ['id' => 6, 'branch_id' => 10, 'volume' => '10ml', 'variant' => 'plain', 'quantity' => 10],
             ];
 
             /** @var array<int, array> */

@@ -205,9 +205,16 @@ trait SmTransferSupport
             && mb_strtolower(trim($name)) === mb_strtolower(trim(StockManagerScope::HQ_BRANCH_NAME));
     }
 
+    /** HQ by name, or any branch stored with the products-based category. */
+    private function isProductsBasedTarget(int $branchId): bool
+    {
+        return $this->isHQBranch($branchId) || $this->scope->branchIsProductsBased($branchId);
+    }
+
     /**
-     * All branches a stock manager may issue a transfer to — Head Quarters is
-     * excluded as a TARGET for bottle / oil fragrance / accessories transfers.
+     * All branches a stock manager may issue a transfer to — products-based
+     * branches (Head Quarters included) are excluded as TARGETS for bottle /
+     * oil fragrance / accessories transfers. They keep their own 10ml bottles.
      */
     private function targetBranches(string $type, int $fromBranchId): array
     {
@@ -223,7 +230,7 @@ trait SmTransferSupport
             if ($id === (int) $fromBranchId) {
                 continue;
             }
-            if ($this->isBottleType($type) && mb_strtolower(trim($b['name'] ?? '')) === mb_strtolower(trim(StockManagerScope::HQ_BRANCH_NAME))) {
+            if ($this->isBottleType($type) && $this->isProductsBasedTarget($id)) {
                 continue;
             }
             $targets[] = $b;
@@ -255,6 +262,9 @@ trait SmTransferSupport
 
         $resolved = [];
         $now = now()->toIso8601String();
+        // The source branch decides which bottlings may cross its boundary:
+        // products-based branches work with 10ml only.
+        $allowedBottleVolumes = $this->scope->allowedBottleVolumeNumbers($fromBranchId);
 
         if ($type === 'product') {
             $rows = $this->supabase->queryFresh('branch_stock', [
@@ -337,7 +347,7 @@ trait SmTransferSupport
                     $varietyVolume = trim((string) ($ri['volume'] ?? ''));
                     $varietyVariant = trim((string) ($ri['variant'] ?? ''));
                     $volumeInt = (int) $varietyVolume;
-                    if ($varietyVolume === '' || ! in_array($volumeInt, BottleStockService::VOLUMES, true)) {
+                    if ($varietyVolume === '' || ! in_array($volumeInt, $allowedBottleVolumes, true)) {
                         $errors[] = 'Select the bottle volume for '.($productMap[$pid]['name'] ?? 'product').'.';
 
                         continue;
@@ -419,6 +429,12 @@ trait SmTransferSupport
                 $volume = $this->bottles->parseVolume($label);
                 if ($volume === null) {
                     $errors[] = 'Every bottle row must have a valid volume.';
+
+                    continue;
+                }
+                if (! in_array($volume, $allowedBottleVolumes, true)) {
+                    $errors[] = 'Bottle transfers from this branch are limited to '
+                        .implode(' and ', $this->scope->allowedBottleVolumes($fromBranchId)).'.';
 
                     continue;
                 }

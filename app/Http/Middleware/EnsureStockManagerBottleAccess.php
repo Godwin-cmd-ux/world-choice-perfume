@@ -11,8 +11,11 @@ class EnsureStockManagerBottleAccess
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if ((new StockManagerScope())->isProductsOnlyStockManager()) {
-            abort(403, 'Bottle, oil fragrance and bottle accessories management are not available for your branch.');
+        // Both branch categories use Bottle Stock. Products-based branches
+        // (Head Quarters-Mikocheni and branches created like it) get a narrow
+        // 10ml-only volume list from the scope instead of a 403.
+        if (!(new StockManagerScope())->canManageBottleStock()) {
+            abort(403, 'Bottle Stock management is not available for your branch.');
         }
 
         return $next($request);

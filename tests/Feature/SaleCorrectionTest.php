@@ -118,6 +118,132 @@ class SaleCorrectionTest extends TestCase
         $this->assertNotNull($this->findCall($calls, 'POST', '/rest/v1/notifications'));
     }
 
+    public function test_reducing_a_sale_line_returns_the_empty_bottles_to_stock(): void
+    {
+        $calls = [];
+        $sale = $this->sale($this->todayStamp());
+        $sale['items'] = [$this->bottleItem(2, 500)];
+        $this->fakeCorrectionApi(
+            $calls,
+            $sale,
+            true,
+            $this->bottleStock(10, '50ml', 'box_logo_yellow'),
+            [$this->bottleSaleMovement(2, 'box_logo_yellow')]
+        );
+
+        $response = $this->put('/cashier/sales/5', [
+            'payment_method' => 'cash',
+            'subtotal' => 1000,
+            'discount' => 0,
+            'items' => [['id' => 9, 'quantity' => 1]],
+        ]);
+
+        $response->assertRedirect(route('cashier.sales.index'));
+
+        $restock = $this->findCall($calls, 'PATCH', '/rest/v1/bottle_stock?');
+        $this->assertNotNull($restock, 'the removed bottle went back to bottle stock');
+        $this->assertSame(11, (int) ($restock['data']['quantity'] ?? 0));
+        $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/branch_stock?'), 'empty bottles do not touch branch stock');
+
+        $movement = $this->findCall($calls, 'POST', '/rest/v1/bottle_stock_movements');
+        $this->assertNotNull($movement);
+        $this->assertSame('stock_in', $movement['data']['type'] ?? null);
+        $this->assertSame('box_logo_yellow', $movement['data']['variant'] ?? null);
+
+        $itemUpdate = $this->findCall($calls, 'PATCH', '/rest/v1/sale_items?');
+        $this->assertSame(1, (int) ($itemUpdate['data']['quantity'] ?? 0));
+        $this->assertSame(500.0, (float) ($itemUpdate['data']['total'] ?? 0));
+    }
+
+    public function test_increasing_a_sale_line_deducts_the_empty_bottles_from_stock(): void
+    {
+        $calls = [];
+        $sale = $this->sale($this->todayStamp());
+        $sale['items'] = [$this->bottleItem(1, 500)];
+        $this->fakeCorrectionApi(
+            $calls,
+            $sale,
+            true,
+            $this->bottleStock(10, '50ml', 'box_logo_yellow'),
+            [$this->bottleSaleMovement(1, 'box_logo_yellow')]
+        );
+
+        $response = $this->put('/cashier/sales/5', [
+            'payment_method' => 'cash',
+            'subtotal' => 1000,
+            'discount' => 0,
+            'items' => [['id' => 9, 'quantity' => 2]],
+        ]);
+
+        $response->assertRedirect(route('cashier.sales.index'));
+
+        $deduction = $this->findCall($calls, 'PATCH', '/rest/v1/bottle_stock?');
+        $this->assertNotNull($deduction, 'the extra bottle was taken out of bottle stock');
+        $this->assertSame(9, (int) ($deduction['data']['quantity'] ?? 0));
+        $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/branch_stock?'));
+
+        $movement = $this->findCall($calls, 'POST', '/rest/v1/bottle_stock_movements');
+        $this->assertNotNull($movement);
+        $this->assertSame('stock_out', $movement['data']['type'] ?? null);
+        $this->assertSame(1, (int) ($movement['data']['quantity'] ?? 0));
+        $this->assertSame('box_logo_yellow', $movement['data']['variant'] ?? null);
+    }
+
+    public function test_a_bottle_quantity_increase_is_rejected_when_stock_is_insufficient(): void
+    {
+        $calls = [];
+        $sale = $this->sale($this->todayStamp());
+        $sale['items'] = [$this->bottleItem(1, 500)];
+        $this->fakeCorrectionApi(
+            $calls,
+            $sale,
+            true,
+            $this->bottleStock(1, '50ml', 'box_logo_yellow'),
+            [$this->bottleSaleMovement(1, 'box_logo_yellow')]
+        );
+
+        $response = $this->put('/cashier/sales/5', [
+            'payment_method' => 'cash',
+            'subtotal' => 1500,
+            'discount' => 0,
+            'items' => [['id' => 9, 'quantity' => 3]],
+        ]);
+
+        $response->assertSessionHasErrors('items.0.quantity');
+        $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/bottle_stock?'));
+        $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/sale_items?'));
+        $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/sales?'));
+    }
+
+    public function test_deleting_a_sale_restores_empty_bottles_to_their_original_bucket(): void
+    {
+        $calls = [];
+        $sale = $this->sale($this->todayStamp());
+        $sale['items'] = [$this->bottleItem(3, 500)];
+        $this->fakeCorrectionApi(
+            $calls,
+            $sale,
+            true,
+            $this->bottleStock(7, '50ml', 'box_logo_yellow'),
+            [$this->bottleSaleMovement(3, 'box_logo_yellow')]
+        );
+
+        $response = $this->delete('/cashier/sales/5');
+
+        $response->assertRedirect(route('cashier.sales.index'));
+
+        $restock = $this->findCall($calls, 'PATCH', '/rest/v1/bottle_stock?');
+        $this->assertNotNull($restock, 'the deleted sale returned its bottles');
+        $this->assertSame(10, (int) ($restock['data']['quantity'] ?? 0));
+        $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/branch_stock?'));
+
+        $movement = $this->findCall($calls, 'POST', '/rest/v1/bottle_stock_movements');
+        $this->assertNotNull($movement);
+        $this->assertSame('stock_in', $movement['data']['type'] ?? null);
+        $this->assertSame(3, (int) ($movement['data']['quantity'] ?? 0));
+        $this->assertSame('box_logo_yellow', $movement['data']['variant'] ?? null);
+    }
+
     public function test_a_sale_of_another_cashier_is_not_correctable(): void
     {
         $calls = [];
@@ -208,6 +334,45 @@ class SaleCorrectionTest extends TestCase
         return BusinessDay::stamp(BusinessDay::now());
     }
 
+    private function bottleItem(int $quantity, float $unitPrice): array
+    {
+        return [
+            'id' => 9,
+            'sale_id' => 5,
+            'product_id' => 91,
+            'quantity' => $quantity,
+            'unit_price' => $unitPrice,
+            'unit_cost' => 0,
+            'total' => $unitPrice * $quantity,
+            'product' => ['id' => 91, 'name' => 'Empty Bottle 50ml'],
+        ];
+    }
+
+    private function bottleSaleMovement(int $quantity, string $variant): array
+    {
+        return [
+            'id' => 18,
+            'branch_id' => 11,
+            'volume' => '50ml',
+            'variant' => $variant,
+            'type' => 'stock_out',
+            'quantity' => $quantity,
+            'reason' => 'Sold as empty bottle - Sale SAL-5',
+            'performed_by' => 31,
+        ];
+    }
+
+    private function bottleStock(int $quantity, string $volume, string $variant): array
+    {
+        return [[
+            'id' => 8,
+            'branch_id' => 11,
+            'volume' => $volume,
+            'variant' => $variant,
+            'quantity' => $quantity,
+        ]];
+    }
+
     private function sale(string $createdAt): array
     {
         return [
@@ -283,13 +448,18 @@ class SaleCorrectionTest extends TestCase
         });
     }
 
-    private function fakeCorrectionApi(array &$calls, array $sale, bool $authenticate = true): void
-    {
+    private function fakeCorrectionApi(
+        array &$calls,
+        array $sale,
+        bool $authenticate = true,
+        array $bottleStock = [],
+        array $bottleMovements = []
+    ): void {
         if ($authenticate) {
             $this->actingCashier();
         }
 
-        Http::fake(function (Request $request) use (&$calls, $sale) {
+        Http::fake(function (Request $request) use (&$calls, $sale, $bottleStock, $bottleMovements) {
             $this->record($calls, $request);
             $url = urldecode($request->url());
 
@@ -305,8 +475,14 @@ class SaleCorrectionTest extends TestCase
             if (str_contains($url, '/rest/v1/branch_stock?')) {
                 return Http::response([['id' => 4, 'quantity' => 4]]);
             }
-            if (str_contains($url, '/rest/v1/bottle_stock_movements?')) {
+            if (str_contains($url, '/rest/v1/branch_stock_varieties?')) {
                 return Http::response([]);
+            }
+            if (str_contains($url, '/rest/v1/bottle_stock?')) {
+                return Http::response($bottleStock);
+            }
+            if (str_contains($url, '/rest/v1/bottle_stock_movements?')) {
+                return Http::response($bottleMovements);
             }
 
             return Http::response([], 200);

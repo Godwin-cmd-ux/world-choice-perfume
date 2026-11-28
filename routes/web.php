@@ -660,7 +660,11 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
             Route::delete('/bottle-stock/{stock}', [$smc, 'destroyBottleStock'])->name('bottle-stock.destroy');
             Route::get('/bottle-stock/movements', [$smc, 'bottleMovements'])->name('bottle-movements');
 
-            // Oil Fragrance
+        });
+
+        // Oil Fragrance — full branches only; a products-based branch gets
+        // Bottle Stock (10ml) but not this module.
+        Route::middleware('stock-manager.oil-access')->group(function () use ($smc) {
             Route::get('/oil-fragrance', [$smc, 'oilFragranceStock'])->name('oil-fragrance');
             Route::match(['get', 'post'], '/oil-fragrance/in', [$smc, 'oilFragranceStockIn'])->name('oil-fragrance-stock-in');
             Route::match(['get', 'post'], '/oil-fragrance/out', [$smc, 'oilFragranceStockOut'])->name('oil-fragrance-stock-out');
@@ -670,7 +674,10 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
             Route::delete('/oil-fragrance/{stock}', [$smc, 'destroyOilFragranceStock'])->name('oil-fragrance.destroy');
             Route::get('/oil-fragrance/movements', [$smc, 'oilFragranceMovements'])->name('oil-fragrance-movements');
 
-            // Bottle Accessories
+        });
+
+        // Bottle Accessories — full branches only.
+        Route::middleware('stock-manager.accessories-access')->group(function () {
             $bac = BottleAccessoriesController::class;
             Route::get('/bottle-accessories', [$bac, 'index'])->name('bottle-accessories.index');
             Route::get('/bottle-accessories/create', [$bac, 'create'])->name('bottle-accessories.create');
@@ -682,7 +689,7 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
             Route::get('/bottle-accessories/movements', [$bac, 'movements'])->name('bottle-accessories.movements');
         });
 
-        // Stock Transfers (multi-branch; Head Quarters only handles Product Stock)
+        // Stock Transfers (multi-branch; products-based branches only handle Product Stock)
         $stc = StockTransferController::class;
         Route::get('/stock-transfers', [$stc, 'index'])->name('stock-transfers.index');
         Route::get('/stock-transfers/create', [$stc, 'create'])->name('stock-transfers.create');

@@ -13,10 +13,9 @@ import { canUseOrderModule } from '../../../lib/staffSession';
 /**
  * Stock Manager dashboard — the mobile twin of stock-manager/dashboard.blade.php:
  * the same product stats, "my sales today", orders summary and low-stock line,
- * plus the bottle / oil sections — which are ONLY rendered when the manager's
- * branch is autonomous (scope.is_products_only === false). The server zeroes
- * those figures for a products_based branch, so both ends agree on what a
- * products-only stock manager sees.
+ * plus Bottle Stock for every branch (10ml only when scope.is_products_only is
+ * true). Oil fragrance is shown only for autonomous branches; the server sends
+ * the same capability flags, so both ends agree on what a manager sees.
  */
 export default function SmDashboard() {
   const ordersAvailable = canUseOrderModule();
@@ -40,6 +39,9 @@ export default function SmDashboard() {
 
   const scope = data.scope;
   const productsOnly = scope.is_products_only;
+  const canBottleStock = scope.can_bottle_stock ?? true;
+  const canOilFragrance = scope.can_oil_fragrance ?? !productsOnly;
+  const canBottleAccessories = scope.can_bottle_accessories ?? !productsOnly;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -71,7 +73,7 @@ export default function SmDashboard() {
             {scope.branch_category_label}
           </Text>
           <Text style={styles.categoryHint}>
-            {productsOnly ? 'Product stock only' : 'Products, bottles, oils & accessories'}
+            {productsOnly ? 'Products & 10ml bottles' : 'Products, bottles, oils & accessories'}
           </Text>
         </View>
 
@@ -92,8 +94,8 @@ export default function SmDashboard() {
               <StatTile label="Orders Today" value={data.ordersToday} tone="info" />
             </>
           ) : null}
-          {!productsOnly ? <StatTile label="Bottles" value={data.totalBottles} /> : null}
-          {!productsOnly ? <StatTile label="Oil Fragrances" value={data.totalOilFragrances} /> : null}
+          {canBottleStock ? <StatTile label="Bottles" value={data.totalBottles} /> : null}
+          {canOilFragrance ? <StatTile label="Oil Fragrances" value={data.totalOilFragrances} /> : null}
         </StatGrid>
 
         {/* Quick links (the website's sidebar, phone-sized). */}
@@ -105,13 +107,14 @@ export default function SmDashboard() {
           {ordersAvailable ? <QuickLink icon="list-outline" label="Orders" path="/sm/orders" /> : null}
           <QuickLink icon="alert-circle-outline" label="Low Stock" path="/sm/low-stock" />
           <QuickLink icon="time-outline" label="Movements" path="/sm/movements" />
-          {!productsOnly ? <QuickLink icon="cube-outline" label="Bottles" path="/sm/bottle-stock" /> : null}
-          {!productsOnly ? <QuickLink icon="flask-outline" label="Oil Fragrance" path="/sm/oil-fragrance" /> : null}
-          {!productsOnly ? <QuickLink icon="construct-outline" label="Accessories" path="/sm/accessories" /> : null}
+          {canBottleStock ? <QuickLink icon="cube-outline" label="Bottles" path="/sm/bottle-stock" /> : null}
+          {canOilFragrance ? <QuickLink icon="flask-outline" label="Oil Fragrance" path="/sm/oil-fragrance" /> : null}
+          {canBottleAccessories ? <QuickLink icon="construct-outline" label="Accessories" path="/sm/accessories" /> : null}
         </View>
 
-        {/* Bottle & oil recent movements — products-only branches skip both. */}
-        {!productsOnly ? (
+        {/* Bottle moves are shown on every category (10ml only for HQ);
+            oil fragrance is a full-branch module. */}
+        {canBottleStock ? (
           <>
             <GroupLabel>Recent bottle movements</GroupLabel>
             {data.recentBottleMovements.length === 0 ? (
@@ -127,7 +130,11 @@ export default function SmDashboard() {
                 />
               ))
             )}
+          </>
+        ) : null}
 
+        {canOilFragrance ? (
+          <>
             <GroupLabel>Recent oil movements</GroupLabel>
             {data.recentOilMovements.length === 0 ? (
               <Text style={styles.emptyLine}>No oil fragrance movements yet.</Text>
@@ -143,14 +150,16 @@ export default function SmDashboard() {
               ))
             )}
           </>
-        ) : (
+        ) : null}
+
+        {productsOnly ? (
           <View style={styles.productsOnlyNote}>
             <Ionicons name="information-circle-outline" size={16} color={COLORS.info} />
             <Text style={styles.productsOnlyText}>
-              Bottles, oil fragrance and bottle accessories are hidden for products-only branches.
+              Oil fragrance and bottle accessories are hidden. Bottle Stock handles 10ml only here.
             </Text>
           </View>
-        )}
+        ) : null}
       </ScrollView>
     </View>
   );

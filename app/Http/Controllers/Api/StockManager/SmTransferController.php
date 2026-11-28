@@ -157,9 +157,15 @@ class SmTransferController extends SmBaseController
             }
 
             $productVarieties = [];
+            // Products-based branches bottle only 10ml; other variety buckets
+            // must not appear on their transfer form.
+            $allowedBottleVolumes = $this->allowedBottleVolumeNumbers($request);
             foreach ($varietyStock as $pid => $pidVarieties) {
                 $volumes = [];
                 foreach ($pidVarieties as $v => $variantsInStock) {
+                    if (! in_array((int) $v, $allowedBottleVolumes, true)) {
+                        continue;
+                    }
                     if (array_sum($variantsInStock) <= 0) {
                         continue;
                     }
@@ -218,9 +224,10 @@ class SmTransferController extends SmBaseController
                 'branch_id' => "eq.{$branchId}",
             ]);
             $options = [];
+            $allowedBottleVolumes = $this->allowedBottleVolumeNumbers($request);
             foreach ($rows as $b) {
                 $volume = $this->bottles->parseVolume((string) ($b['volume'] ?? ''));
-                if ($volume === null) {
+                if ($volume === null || ! in_array($volume, $allowedBottleVolumes, true)) {
                     continue;
                 }
                 $variant = (string) ($b['variant'] ?? \App\Services\BottleStockService::VARIANT_PLAIN);
@@ -232,7 +239,7 @@ class SmTransferController extends SmBaseController
                 ];
             }
             $data['options'] = $options;
-            $data['volumes'] = array_map(fn ($v) => $this->bottles->volumeLabel($v), \App\Services\BottleStockService::VOLUMES);
+            $data['volumes'] = $this->allowedBottleVolumes($request);
         }
 
         if ($type === 'oil_fragrance') {
@@ -292,9 +299,10 @@ class SmTransferController extends SmBaseController
             $this->fail(['to_branch_id' => 'The target branch must be different from your branch.']);
         }
 
-        // Head Quarters may only be the target of Product Stock transfers.
-        if ($this->isBottleType($type) && $this->isHQBranch($toBranchId)) {
-            $this->fail(['to_branch_id' => 'Head Quarters-Mikocheni only receives Product Stock transfers.']);
+        // Products-based branches (Head Quarters included) only receive
+        // Product Stock transfers; they manage their own 10ml bottles locally.
+        if ($this->isBottleType($type) && $this->isProductsBasedTarget($toBranchId)) {
+            $this->fail(['to_branch_id' => 'Products-based branches only receive Product Stock transfers.']);
         }
 
         $rawItems = $request->input('items', []);
@@ -375,8 +383,8 @@ class SmTransferController extends SmBaseController
             'limit' => 50,
         ]);
 
-        // Head Quarters-Mikocheni only receives Product Stock.
-        if ($this->isHQBranch((int) $branchId)) {
+        // Products-based branches only receive Product Stock.
+        if ($this->isProductsBasedTarget((int) $branchId)) {
             $transfers = array_values(array_filter(
                 $transfers,
                 fn ($t) => ! $this->isBottleType((string) ($t['stock_type'] ?? ''))

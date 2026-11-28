@@ -281,9 +281,9 @@ Route::middleware(EnsureStaffSessionApi::class.':graphic_designer')->prefix('gd'
 | re-verification the admin and GD groups use. Two branch rules from the
 | website are enforced inside the controllers:
 |
-|   * branch.category = products_based  →  bottle / oil fragrance /
-|     bottle accessories endpoints answer 403 and the dashboard reports
-|     is_products_only (stateless twin of `stock-manager.bottle-access`);
+|   * branch.category = products_based  →  Bottle Stock works with 10ml only;
+|     oil fragrance / bottle accessories endpoints answer 403 and the scope
+|     reports is_products_only plus capability flags;
 |   * the Kinondoni stock manager may read other branches via ?branch_id=
 |     (stateless twin of the cross-branch session) and everything outside
 |     his own branch is read-only.
@@ -293,7 +293,7 @@ Route::middleware(EnsureStaffSessionApi::class.':graphic_designer')->prefix('gd'
 |--------------------------------------------------------------------------
 */
 Route::middleware(EnsureStaffSessionApi::class.':stock_manager')->prefix('sm')->group(function () {
-    // Scope flags (products-only / cross-branch) + dashboard.
+    // Scope flags (products-based / cross-branch) + dashboard.
     Route::get('/scope', [SmDashboardController::class, 'scope']);
     Route::get('/dashboard', [SmDashboardController::class, 'dashboard']);
     Route::get('/cross-branch', [SmDashboardController::class, 'crossBranch']);
@@ -309,7 +309,7 @@ Route::middleware(EnsureStaffSessionApi::class.':stock_manager')->prefix('sm')->
     Route::put('/product-stock/{stock}', [SmProductStockController::class, 'update']);
     Route::delete('/product-stock/{stock}', [SmProductStockController::class, 'destroy']);
 
-    // Bottle Stock (403 for products-only branches, like the website).
+    // Bottle Stock (every branch; products-based branches get 10ml only).
     Route::get('/bottle-stock', [SmBottleStockController::class, 'index']);
     Route::get('/bottle-stock/movements', [SmBottleStockController::class, 'movements']);
     Route::get('/bottle-stock/broken', [SmBottleStockController::class, 'brokenOptions']);
@@ -319,7 +319,7 @@ Route::middleware(EnsureStaffSessionApi::class.':stock_manager')->prefix('sm')->
     Route::put('/bottle-stock/{stock}', [SmBottleStockController::class, 'update']);
     Route::delete('/bottle-stock/{stock}', [SmBottleStockController::class, 'destroy']);
 
-    // Oil Fragrance Stock (403 for products-only branches).
+    // Oil Fragrance Stock (403 for products-based branches).
     Route::get('/oil-fragrance', [SmOilFragranceController::class, 'index']);
     Route::get('/oil-fragrance/options', [SmOilFragranceController::class, 'options']);
     Route::get('/oil-fragrance/movements', [SmOilFragranceController::class, 'movements']);
@@ -328,7 +328,7 @@ Route::middleware(EnsureStaffSessionApi::class.':stock_manager')->prefix('sm')->
     Route::put('/oil-fragrance/{stock}', [SmOilFragranceController::class, 'update']);
     Route::delete('/oil-fragrance/{stock}', [SmOilFragranceController::class, 'destroy']);
 
-    // Bottle Accessories (403 for products-only branches).
+    // Bottle Accessories (403 for products-based branches).
     Route::get('/bottle-accessories', [SmBottleAccessoriesController::class, 'index']);
     Route::get('/bottle-accessories/movements', [SmBottleAccessoriesController::class, 'movements']);
     Route::post('/bottle-accessories', [SmBottleAccessoriesController::class, 'store']);

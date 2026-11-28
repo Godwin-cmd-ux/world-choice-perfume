@@ -19,9 +19,8 @@ type Mode = 'list' | 'in' | 'broken';
 
 /**
  * Bottle Stock — mobile twin of bottle-stock.blade.php + its stock-in and
- * broken forms. Only reachable for autonomous branches: the server answers
- * 403 (website's message) when a products_based branch calls it, and that
- * case is rendered as an explanatory empty state rather than an error wall.
+ * broken forms. Every branch category may use it; the server sends only the
+ * volumes that branch may manage, so HQ Mikocheni sees 10ml and nothing else.
  */
 export default function SmBottleStock() {
   const { data, error, loading, refreshing, reload, refresh } = useAsyncData(() => fetchBottleStock(), []);
@@ -50,7 +49,9 @@ export default function SmBottleStock() {
   const [editRow, setEditRow] = useState<SmBottleRecord | null>(null);
   const [editQty, setEditQty] = useState('');
 
-  const forbidden = (error ?? '').includes('not available for your branch');
+  const volumes = data?.volumes ?? ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+  const activeVolume = volumes.includes(volume) ? volume : volumes[0];
+  const activeBrokenVolume = volumes.includes(brokenVolume) ? brokenVolume : volumes[0];
 
   const run = async (fn: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
@@ -80,22 +81,14 @@ export default function SmBottleStock() {
       refreshing={refreshing}
       onRefresh={refresh}
     >
-      {forbidden ? (
-        <View style={styles.blocked}>
-          <Banner kind="error" message="Bottle, oil fragrance and bottle accessories management are not available for your branch." />
-          <Text style={styles.blockedHint}>
-            Your branch is products-only: work with Product Stock instead. Nothing on this screen can change your branch&apos;s stock.
-          </Text>
-        </View>
-      ) : (
-        <>
+      <>
           <ChipRow>
             <Chip label="Stock list" active={mode === 'list'} onPress={() => setMode('list')} />
             <Chip label="Stock in" active={mode === 'in'} onPress={() => setMode('in')} />
             <Chip label="Broken" active={mode === 'broken'} onPress={() => setMode('broken')} />
           </ChipRow>
 
-          {actionError || (error && !forbidden) ? <Banner kind="error" message={actionError ?? error ?? ''} /> : null}
+          {actionError || error ? <Banner kind="error" message={actionError ?? error ?? ''} /> : null}
 
           {mode === 'list' ? (
             loading ? (
@@ -191,15 +184,15 @@ export default function SmBottleStock() {
             <>
               <GroupLabel>Stock in bottles</GroupLabel>
               <ChipRow>
-                {(data?.volumes ?? ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml']).map((v) => (
-                  <Chip key={v} label={v} active={volume === v} onPress={() => setVolume(v)} />
+                {volumes.map((v) => (
+                  <Chip key={v} label={v} active={activeVolume === v} onPress={() => setVolume(v)} />
                 ))}
               </ChipRow>
               <AuthField label="Quantity" value={quantity} onChangeText={setQuantity} placeholder="e.g. 100" icon="layers-outline" keyboardType="number-pad" error={fieldErrors.quantity} />
               <AuthField label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Delivery, purchase…" icon="document-text-outline" error={fieldErrors.reason} />
-              {Number(volume) === 10 ? (
+              {Number(activeVolume) === 10 ? (
                 <Text style={styles.label}>10ml bottles come with Box and Logo (no color variation).</Text>
-              ) : [30, 50, 100].includes(Number(volume)) ? (
+              ) : [30, 50, 100].includes(Number(activeVolume)) ? (
                 <>
                   <Text style={styles.label}>Has box?</Text>
                   <ChipRow>
@@ -237,7 +230,7 @@ export default function SmBottleStock() {
                   run(
                     () =>
                       addBottleStock({
-                        volume,
+                        volume: activeVolume,
                         quantity: Number(quantity),
                         reason: reason || undefined,
                         has_box: hasBox || undefined,
@@ -262,8 +255,8 @@ export default function SmBottleStock() {
             <>
               <GroupLabel>Record broken bottles</GroupLabel>
               <ChipRow>
-                {(data?.volumes ?? ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml']).map((v) => (
-                  <Chip key={v} label={v} active={brokenVolume === v} onPress={() => setBrokenVolume(v)} />
+                {volumes.map((v) => (
+                  <Chip key={v} label={v} active={activeBrokenVolume === v} onPress={() => setBrokenVolume(v)} />
                 ))}
               </ChipRow>
               <AuthField label="Quantity" value={brokenQty} onChangeText={setBrokenQty} placeholder="e.g. 5" icon="layers-outline" keyboardType="number-pad" error={fieldErrors.quantity} />
@@ -276,7 +269,7 @@ export default function SmBottleStock() {
                   run(
                     () =>
                       recordBrokenBottles({
-                        volume: brokenVolume,
+                        volume: activeBrokenVolume,
                         quantity: Number(brokenQty),
                         reason: brokenReason || undefined,
                         variant: brokenVariant || undefined,
@@ -294,8 +287,7 @@ export default function SmBottleStock() {
               </Pressable>
             </>
           ) : null}
-        </>
-      )}
+      </>
 
       <ConfirmDialog
         visible={pendingDelete !== null}

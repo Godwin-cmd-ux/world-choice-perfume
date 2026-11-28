@@ -85,7 +85,7 @@ class StockManagerScope
             return false;
         }
 
-        $name = $this->branchName((int) $this->user()->branch_id);
+        $name = $this->branchName((int) ($this->user()?->branch_id ?? 0));
 
         return $name !== null && $this->matches($name, self::KINONDONI_BRANCH_NAME);
     }
@@ -129,8 +129,9 @@ class StockManagerScope
     }
 
     /**
-     * A products-only branch works with product stock alone — bottles, oil
-     * fragrance and bottle accessories are closed to its stock manager.
+     * A products-based branch works with product stock and one bottle size:
+     * 10ml. Oil fragrance and bottle accessories stay closed to its stock
+     * manager.
      *
      * This is the branch's CATEGORY, not its name. It used to be the name, which
      * meant only Head Quarters-Mikocheni could ever have it; now a branch
@@ -142,9 +143,87 @@ class StockManagerScope
             return false;
         }
 
-        $category = $this->branchCategory((int) $this->user()->branch_id);
+        return $this->branchCategoryIsProductsBased((int) ($this->user()?->branch_id ?? 0));
+    }
 
-        return BranchCategory::from($category) === BranchCategory::PRODUCTS_BASED;
+    /**
+     * Bottle Stock is available to every branch category now: autonomous
+     * branches use every supported volume, products-based branches use 10ml
+     * only. Super Admin keeps the access it always had.
+     */
+    public function canManageBottleStock(?int $branchId = null): bool
+    {
+        if (!$this->isStockManager()) {
+            return true;
+        }
+
+        // Valid categories are autonomous and products_based; both may use
+        // Bottle Stock, with the volume list narrowed by allowedBottleVolumes().
+        return true;
+    }
+
+    /** Oil fragrance is a full-branch (autonomous) module only. */
+    public function canManageOilFragranceStock(?int $branchId = null): bool
+    {
+        if (!$this->isStockManager()) {
+            return true;
+        }
+
+        return !$this->branchCategoryIsProductsBased($branchId ?? (int) ($this->user()?->branch_id ?? 0));
+    }
+
+    /** Bottle accessories are a full-branch (autonomous) module only. */
+    public function canManageBottleAccessoriesStock(?int $branchId = null): bool
+    {
+        return $this->canManageOilFragranceStock($branchId);
+    }
+
+    /**
+     * Bottle transfers are still a full-branch operation. A products-based
+     * branch keeps its own 10ml stock but does not send or receive transfers.
+     */
+    public function canTransferBottleStock(?int $branchId = null): bool
+    {
+        return $this->canManageOilFragranceStock($branchId);
+    }
+
+    /** True when this branch belongs to the products + 10ml bottles category. */
+    public function branchIsProductsBased(?int $branchId = null): bool
+    {
+        return $this->branchCategoryIsProductsBased($branchId ?? (int) ($this->user()?->branch_id ?? 0));
+    }
+
+    /**
+     * Volumes the bottle module may show/change for a branch. Products-based
+     * branches (Head Quarters-Mikocheni and any branch created like it) handle
+     * 10ml and nothing else.
+     *
+     * @return string[]
+     */
+    public function allowedBottleVolumes(?int $branchId = null): array
+    {
+        return $this->branchCategoryIsProductsBased($branchId ?? (int) ($this->user()?->branch_id ?? 0))
+            ? ['10ml']
+            : ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+    }
+
+    /**
+     * The same allowlist as plain integers, the form BottleStockService uses.
+     *
+     * @return int[]
+     */
+    public function allowedBottleVolumeNumbers(?int $branchId = null): array
+    {
+        return array_map(fn ($label) => (int) $label, $this->allowedBottleVolumes($branchId));
+    }
+
+    private function branchCategoryIsProductsBased(?int $branchId): bool
+    {
+        if (!$branchId) {
+            return false;
+        }
+
+        return BranchCategory::from($this->branchCategory($branchId)) === BranchCategory::PRODUCTS_BASED;
     }
 
     /**

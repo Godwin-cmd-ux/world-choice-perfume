@@ -9,8 +9,8 @@
  *
  * Two server rules show up in the types:
  *   * `scope.is_products_only` — true when the manager's branch is
- *     products_based: the app hides bottles/oil/accessories, and those
- *     endpoints answer 403 if called anyway;
+ *     products_based: the app shows Bottle Stock with 10ml only and hides
+ *     oil/accessories; those endpoints answer 403 if called anyway;
  *   * `scope.can_monitor_cross_branch` — the Kinondoni manager may pass
  *     `branchId` to read-only listing calls to monitor another branch.
  */
@@ -25,6 +25,12 @@ export interface SmScope {
   is_products_only: boolean;
   branch_category: 'autonomous' | 'products_based';
   branch_category_label: string;
+  /** Bottle Stock is available to both categories; HQ gets 10ml only. */
+  can_bottle_stock?: boolean;
+  can_oil_fragrance?: boolean;
+  can_bottle_accessories?: boolean;
+  can_transfer_bottle?: boolean;
+  bottle_volumes?: string[];
   own_branch_id: number;
   branch_id: number;
   branch_name: string | null;

@@ -11,11 +11,11 @@ import { canUseOrderModule, staffSession } from '../../../lib/staffSession';
 
 /**
  * "More" — the mobile counterpart of the website sidebar's rest for Stock
- * Managers: Sales, Orders, Product catalogue, the three bottle-module
- * screens (ONLY for autonomous branches), Returned Stock (Kinondoni only),
- * cross-branch monitoring (Kinondoni only), Movements and the shared
- * Account block. The tiles are chosen from scope so a products-only branch
- * never even sees a closed door.
+ * Managers: Sales, Orders, Product catalogue, Bottle Stock (10ml for HQ),
+ * Oil Fragrance and Accessories (autonomous only), Returned Stock (Kinondoni
+ * only), cross-branch monitoring (Kinondoni only), Movements and the shared
+ * Account block. The tiles are chosen from scope so no branch sees a closed
+ * door.
  */
 export default function SmMore() {
   // Screens draw edge-to-edge, so the page keeps its own header clear of the status bar.
@@ -25,6 +25,9 @@ export default function SmMore() {
   const { data: scope } = useAsyncData<SmScope>(() => fetchSmScope(), []);
 
   const productsOnly = scope?.is_products_only ?? false;
+  const canBottleStock = scope?.can_bottle_stock ?? true;
+  const canOilFragrance = scope?.can_oil_fragrance ?? !productsOnly;
+  const canBottleAccessories = scope?.can_bottle_accessories ?? !productsOnly;
   const canMonitor = scope?.can_monitor_cross_branch ?? false;
   const canReturnedStock = scope?.can_returned_stock ?? false;
 
@@ -39,12 +42,19 @@ export default function SmMore() {
     tools.splice(1, 0, { icon: 'list-outline', title: 'Orders', hint: 'Pending · Picked · Served', path: '/sm/orders' });
   }
 
-  if (!productsOnly) {
-    tools.push(
-      { icon: 'cube-outline', title: 'Bottle Stock', hint: 'Stock in, broken, variants', path: '/sm/bottle-stock' },
-      { icon: 'flask-outline', title: 'Oil Fragrance', hint: 'Bulk oil in / out', path: '/sm/oil-fragrance' },
-      { icon: 'construct-outline', title: 'Accessories', hint: 'Straws, necks, tops', path: '/sm/accessories' },
-    );
+  if (canBottleStock) {
+    tools.push({
+      icon: 'cube-outline',
+      title: 'Bottle Stock',
+      hint: productsOnly ? '10ml stock in, broken, variants' : 'Stock in, broken, variants',
+      path: '/sm/bottle-stock',
+    });
+  }
+  if (canOilFragrance) {
+    tools.push({ icon: 'flask-outline', title: 'Oil Fragrance', hint: 'Bulk oil in / out', path: '/sm/oil-fragrance' });
+  }
+  if (canBottleAccessories) {
+    tools.push({ icon: 'construct-outline', title: 'Accessories', hint: 'Straws, necks, tops', path: '/sm/accessories' });
   }
 
   if (canReturnedStock) {

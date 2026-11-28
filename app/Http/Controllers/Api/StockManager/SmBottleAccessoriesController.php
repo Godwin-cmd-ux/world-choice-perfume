@@ -13,7 +13,7 @@ class SmBottleAccessoriesController extends SmBaseController
 {
     public function index(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertAccessoriesAccess($request);
 
         // Strictly this branch's rows — branches with no accessories stock
         // see zero, never another branch's stock.
@@ -48,7 +48,7 @@ class SmBottleAccessoriesController extends SmBaseController
 
     public function store(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertAccessoriesAccess($request);
         $this->assertWritable($request);
 
         $validated = $request->validate([
@@ -102,7 +102,7 @@ class SmBottleAccessoriesController extends SmBaseController
 
     public function update(Request $request, int $accessoryId)
     {
-        $this->assertBottleAccess($request);
+        $this->assertAccessoriesAccess($request);
         $this->assertWritable($request);
 
         $validated = $request->validate([
@@ -130,7 +130,7 @@ class SmBottleAccessoriesController extends SmBaseController
 
     public function destroy(Request $request, int $accessoryId)
     {
-        $this->assertBottleAccess($request);
+        $this->assertAccessoriesAccess($request);
         $this->assertWritable($request);
 
         $branchId = $this->ownBranchId($request);
@@ -163,7 +163,7 @@ class SmBottleAccessoriesController extends SmBaseController
 
     public function stockOut(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertAccessoriesAccess($request);
         $this->assertWritable($request);
 
         $branchId = $this->ownBranchId($request);
@@ -210,7 +210,7 @@ class SmBottleAccessoriesController extends SmBaseController
 
     public function movements(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertAccessoriesAccess($request);
 
         $params = $this->branchParams($request, [
             'select' => '*',

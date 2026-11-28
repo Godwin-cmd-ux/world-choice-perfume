@@ -89,7 +89,7 @@ export default function SmTransfers() {
         {scope?.is_products_only ? (
           <View style={styles.note}>
             <Ionicons name="information-circle-outline" size={14} color={COLORS.info} />
-            <Text style={styles.noteText}>Products-only branch: Product Stock transfers only.</Text>
+            <Text style={styles.noteText}>Products-based branch: Product Stock transfers only; 10ml bottling choices.</Text>
           </View>
         ) : null}
         {scope?.in_cross_branch ? (

@@ -102,31 +102,102 @@ abstract class SmBaseController extends Controller
     }
 
     /**
-     * Products-only branch (branch.category = products_based): its stock
-     * manager works with product stock alone — bottles, oil fragrance and
-     * bottle accessories are closed to him, on every screen.
+     * Products-based branch (branch.category = products_based): product stock
+     * plus 10ml bottles. Oil fragrance, bottle accessories and other bottle
+     * volumes are closed to its stock manager.
      */
     protected function isProductsOnly(Request $request): bool
     {
-        $category = $this->scope->branchCategory($this->ownBranchId($request));
+        return $this->branchIsProductsBased($this->ownBranchId($request));
+    }
 
-        return BranchCategory::from($category) === BranchCategory::PRODUCTS_BASED;
+    /** The category of the branch being read, which may be a monitored one. */
+    protected function activeBranchIsProductsBased(Request $request): bool
+    {
+        return $this->branchIsProductsBased($this->activeBranchId($request));
+    }
+
+    private function branchIsProductsBased(int $branchId): bool
+    {
+        return BranchCategory::from($this->scope->branchCategory($branchId)) === BranchCategory::PRODUCTS_BASED;
     }
 
     /** Website: the `stock-manager.bottle-access` middleware. */
     protected function assertBottleAccess(Request $request): void
     {
-        if ($this->isProductsOnly($request)) {
-            abort(403, 'Bottle, oil fragrance and bottle accessories management are not available for your branch.');
+        // Every branch category has Bottle Stock. Products-based branches get
+        // the 10ml-only allowlist through allowedBottleVolumes().
+    }
+
+    /** Website: the `stock-manager.oil-access` middleware. */
+    protected function assertOilFragranceAccess(Request $request): void
+    {
+        if ($this->activeBranchIsProductsBased($request)) {
+            abort(403, 'Oil fragrance management is not available for your branch.');
         }
     }
 
-    /** A products-only branch only sends and receives Product Stock. */
+    /** Website: the `stock-manager.accessories-access` middleware. */
+    protected function assertAccessoriesAccess(Request $request): void
+    {
+        if ($this->activeBranchIsProductsBased($request)) {
+            abort(403, 'Bottle accessories management is not available for your branch.');
+        }
+    }
+
+    /** Bottle transfers remain a full-branch operation. */
     protected function assertTransferTypeAccess(Request $request, string $type): void
     {
-        if (in_array($type, ['bottle', 'oil_fragrance', 'bottle_accessories'], true) && $this->isProductsOnly($request)) {
-            abort(403, 'Products-only branches only receive and manage Product Stock transfers.');
+        if (in_array($type, ['bottle', 'oil_fragrance', 'bottle_accessories'], true)
+            && $this->activeBranchIsProductsBased($request)) {
+            abort(403, 'Products-based branches only receive and manage Product Stock transfers.');
         }
+    }
+
+    /**
+     * Bottle volumes the active branch may use, as labels for forms and filters.
+     *
+     * @return string[]
+     */
+    protected function allowedBottleVolumes(Request $request): array
+    {
+        return $this->activeBranchIsProductsBased($request)
+            ? ['10ml']
+            : ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
+    }
+
+    /** @return int[] */
+    protected function allowedBottleVolumeNumbers(Request $request): array
+    {
+        return array_map(fn ($label) => (int) $label, $this->allowedBottleVolumes($request));
+    }
+
+    /** Keep bottle rows/movements inside the active branch's volume allowlist. */
+    protected function filterByAllowedBottleVolumes(array $rows, Request $request): array
+    {
+        $allowed = $this->allowedBottleVolumeNumbers($request);
+
+        return array_values(array_filter($rows, function ($row) use ($allowed) {
+            $volume = $this->bottles->parseVolume((string) ($row['volume'] ?? ''));
+
+            return $volume !== null && in_array($volume, $allowed, true);
+        }));
+    }
+
+    /** Refuse edits to a bottle row outside the active branch's allowlist. */
+    protected function assertBottleVolumeAllowed(Request $request, array $stock, ?callable $fail = null): void
+    {
+        if ($this->filterByAllowedBottleVolumes([$stock], $request) !== []) {
+            return;
+        }
+
+        $message = ['volume' => 'Only ' . implode(' and ', $this->allowedBottleVolumes($request)) . ' bottles are available for this branch.'];
+        if ($fail !== null) {
+            $fail($message);
+            return;
+        }
+
+        $this->fail($message);
     }
 
     /** Website: the `cross-branch.access` middleware. */
@@ -192,6 +263,13 @@ abstract class SmBaseController extends Controller
             'is_products_only' => $this->isProductsOnly($request),
             'branch_category' => $category,
             'branch_category_label' => \App\Support\BranchCategory::label($category),
+            // Bottle Stock is available to both categories; only its volume
+            // list is narrowed. Oil and accessories are full-branch modules.
+            'can_bottle_stock' => true,
+            'can_oil_fragrance' => !$this->isProductsOnly($request),
+            'can_bottle_accessories' => !$this->isProductsOnly($request),
+            'can_transfer_bottle' => !$this->isProductsOnly($request),
+            'bottle_volumes' => $this->allowedBottleVolumes($request),
             'own_branch_id' => $ownBranchId,
             'branch_id' => $this->activeBranchId($request),
             'branch_name' => $this->scope->branchName($this->activeBranchId($request)),

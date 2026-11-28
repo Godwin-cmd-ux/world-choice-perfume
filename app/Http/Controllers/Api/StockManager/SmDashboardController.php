@@ -7,10 +7,9 @@ use Illuminate\Http\Request;
 /**
  * JSON twin of StockManagerController::dashboard / crossBranchDashboard.
  *
- * The dashboard is products-only aware exactly like the Blade: when the
- * manager's branch is `products_based`, the bottle and oil figures come back
- * zeroed and their recent movements are skipped, so the app renders the same
- * reduced board the website shows.
+ * The dashboard is category-aware exactly like the Blade: a products-based
+ * manager's branch sees its 10ml bottle figures, while oil fragrance and
+ * non-10ml bottles stay hidden, matching the reduced board the website shows.
  */
 class SmDashboardController extends SmBaseController
 {
@@ -29,10 +28,14 @@ class SmDashboardController extends SmBaseController
         $totalProductTypes = count($productStock);
         $lowStockProducts = count(array_filter($productStock, fn ($s) => ($s['quantity'] ?? 0) <= self::LOW_STOCK_THRESHOLD));
 
-        // Bottle / oil stats — skipped for a products-only branch.
-        $bottleStock = $isProductsOnly ? [] : $this->supabase->query('bottle_stock', $this->branchParams($request, [
-            'select' => '*',
-        ]));
+        // Bottle stats use the branch's volume allowlist (10ml only for HQ),
+        // while oil fragrance is a full-branch module only.
+        $bottleStock = $this->filterByAllowedBottleVolumes(
+            $this->supabase->query('bottle_stock', $this->branchParams($request, [
+                'select' => '*',
+            ])),
+            $request
+        );
         $totalBottles = array_sum(array_map(fn ($b) => $b['quantity'] ?? 0, $bottleStock));
 
         $oilStock = $isProductsOnly ? [] : $this->supabase->query('oil_fragrance_stock', $this->branchParams($request, [
@@ -65,8 +68,12 @@ class SmDashboardController extends SmBaseController
             'created_at' => "gte.{$todayStart}",
         ]);
 
-        // Recent movements (skipped for products-only branches).
-        $recentBottleMovements = $isProductsOnly ? [] : $this->loadMovementsWithUser('bottle_stock_movements', $branchId, 5);
+        // Recent movements: bottles are narrowed to the allowed volumes; oil
+        // movements are skipped where the module is closed.
+        $recentBottleMovements = $this->filterByAllowedBottleVolumes(
+            $this->loadMovementsWithUser('bottle_stock_movements', $branchId, 5),
+            $request
+        );
         $recentOilMovements = $isProductsOnly ? [] : $this->loadMovementsWithUser('oil_fragrance_movements', $branchId, 5);
 
         return response()->json([

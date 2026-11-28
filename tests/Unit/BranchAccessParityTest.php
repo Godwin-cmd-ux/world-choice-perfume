@@ -21,10 +21,11 @@ use Tests\TestCase;
  * is renamed — as it has been, to "MIKOCHENI BRANCH HQ". Dodoma is named by
  * none of them, which makes it the baseline.
  *
- * The products-only stock rule is NOT in that list any more. It is decided by
+ * The products-based stock rule is NOT in that list any more. It is decided by
  * the branch's stored CATEGORY, because a branch created as products-based must
- * behave like Head Quarters-Mikocheni without being called that — see
- * BranchCategoryTest for that side of it.
+ * behave like Head Quarters-Mikocheni without being called that — it works with
+ * product stock plus 10ml bottles only — see BranchCategoryTest for the category
+ * side of it.
  *
  * Both are load-bearing assumptions, so both are pinned here. If someone later
  * keys a new gate on a branch name, or adds a third named exception, the parity
@@ -89,24 +90,47 @@ class BranchAccessParityTest extends TestCase
         $this->assertFalse($this->flag(self::FUTURE_BRANCH, 'stock_manager', 'isCrossBranchMonitor'));
     }
 
-    public function test_only_the_products_based_branch_is_without_bottles(): void
+    public function test_products_based_stock_manager_manages_ten_ml_bottles_only(): void
     {
-        $method = 'isProductsOnlyStockManager';
+        // Bottle Stock is open to every branch category; the 10ml allowlist is
+        // what narrows a products-based branch.
+        $this->assertTrue($this->flag(self::HEAD_QUARTERS, 'stock_manager', 'canManageBottleStock'));
+        $this->assertTrue($this->flag(self::KINONDONI, 'stock_manager', 'canManageBottleStock'));
+        $this->assertTrue($this->flag(self::DODOMA, 'stock_manager', 'canManageBottleStock'));
 
-        $this->assertTrue($this->flag(self::HEAD_QUARTERS, 'stock_manager', $method));
-        $this->assertFalse($this->flag(self::KINONDONI, 'stock_manager', $method));
-        $this->assertFalse($this->flag(self::DODOMA, 'stock_manager', $method));
-        $this->assertFalse($this->flag(self::FUTURE_BRANCH, 'stock_manager', $method));
+        // The full-branch modules and Bottle transfers stay closed to HQ.
+        $this->assertFalse($this->flag(self::HEAD_QUARTERS, 'stock_manager', 'canManageOilFragranceStock'));
+        $this->assertFalse($this->flag(self::HEAD_QUARTERS, 'stock_manager', 'canManageBottleAccessoriesStock'));
+        $this->assertFalse($this->flag(self::HEAD_QUARTERS, 'stock_manager', 'canTransferBottleStock'));
+        $this->assertTrue($this->flag(self::DODOMA, 'stock_manager', 'canManageOilFragranceStock'));
+        $this->assertTrue($this->flag(self::DODOMA, 'stock_manager', 'canManageBottleAccessoriesStock'));
+        $this->assertTrue($this->flag(self::DODOMA, 'stock_manager', 'canTransferBottleStock'));
 
-        // And an autonomous branch is never products-only, whatever it is named.
-        $this->assertFalse($this->flagAtCategory(self::FUTURE_BRANCH, 'stock_manager', $method, BranchCategory::AUTONOMOUS));
+        $scope = new StockManagerScope($this->fakeBranches());
+        $this->loginAs('stock_manager', self::HEAD_QUARTERS);
+        $this->assertTrue($scope->branchIsProductsBased(self::HEAD_QUARTERS));
+        $this->assertSame(['10ml'], $scope->allowedBottleVolumes(self::HEAD_QUARTERS));
+        $this->assertSame([10], $scope->allowedBottleVolumeNumbers(self::HEAD_QUARTERS));
+        $this->assertSame(
+            ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'],
+            $scope->allowedBottleVolumes(self::DODOMA)
+        );
+        $this->assertSame([6, 10, 12, 30, 50, 100], $scope->allowedBottleVolumeNumbers(self::DODOMA));
+
+        // An autonomous branch is never products-based, whatever it is named.
+        $this->assertFalse($this->flagAtCategory(
+            self::FUTURE_BRANCH,
+            'stock_manager',
+            'isProductsOnlyStockManager',
+            BranchCategory::AUTONOMOUS
+        ));
     }
 
     /**
-     * The category, not the name, decides the products-only rule. A branch
+     * The category, not the name, decides the products-based rule. A branch
      * called anything at all must get it once it is marked products-based.
      */
-    public function test_a_branch_is_products_only_by_category_not_by_name(): void
+    public function test_a_branch_is_products_based_by_category_not_by_name(): void
     {
         $method = 'isProductsOnlyStockManager';
 
@@ -219,7 +243,12 @@ class BranchAccessParityTest extends TestCase
 
         return [
             'kinondoni_stock_manager' => $scope->isKinondoniStockManager(),
-            'products_only_stock_manager' => $scope->isProductsOnlyStockManager(),
+            'products_based_stock_manager' => $scope->isProductsOnlyStockManager(),
+            'can_bottle_stock' => $scope->canManageBottleStock(),
+            'can_oil_fragrance' => $scope->canManageOilFragranceStock(),
+            'can_bottle_accessories' => $scope->canManageBottleAccessoriesStock(),
+            'can_transfer_bottle' => $scope->canTransferBottleStock(),
+            'bottle_volumes' => $scope->allowedBottleVolumes(),
             'cross_branch_monitor' => $scope->isCrossBranchMonitor(),
         ];
     }

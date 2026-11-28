@@ -53,14 +53,14 @@ class StockTransferController extends Controller
     }
 
     /**
-     * A products-only branch only receives Product Stock, and its stock manager
-     * has no access to bottle / oil fragrance / bottle accessories management —
-     * so it may not create or receive those transfer types.
+     * A products-based branch keeps its own 10ml Bottle Stock but does not send
+     * or receive bottle / oil fragrance / bottle accessories transfers. Only
+     * Product Stock transfers cross its boundary.
      */
     private function assertBottleAccess(string $type, bool $receiving = false): void
     {
         if ($this->isBottleType($type) && $this->scope->isProductsOnlyStockManager()) {
-            abort(403, 'Products-only branches only receive and manage Product Stock transfers.');
+            abort(403, 'Products-based branches only receive and manage Product Stock transfers.');
         }
     }
 
@@ -117,8 +117,9 @@ class StockTransferController extends Controller
 
     /**
      * All branches a stock manager may issue a transfer to.
-     * Head Quarters is excluded as a TARGET for bottle / oil fragrance /
-     * bottle accessories transfers — that branch only receives Product Stock.
+     * Products-based branches (Head Quarters included) are excluded as TARGETS
+     * for bottle / oil fragrance / bottle accessories transfers — they keep
+     * their own 10ml bottles and receive only Product Stock through transfers.
      */
     private function targetBranches(string $type, int $fromBranchId): array
     {
@@ -134,7 +135,7 @@ class StockTransferController extends Controller
             if ($id === (int) $fromBranchId) {
                 continue;
             }
-            if ($this->isBottleType($type) && mb_strtolower(trim($b['name'] ?? '')) === mb_strtolower(trim(StockManagerScope::HQ_BRANCH_NAME))) {
+            if ($this->isBottleType($type) && $this->isProductsBasedTarget($id)) {
                 continue;
             }
             $targets[] = (object) $b;
@@ -294,9 +295,15 @@ class StockTransferController extends Controller
             // the form shows each oil fragrance product only the varieties it
             // was actually bottled into at this branch.
             $productVarieties = [];
+            $allowedBottleVolumes = $this->scope->allowedBottleVolumeNumbers($branchId);
             foreach ($varietyStock as $pid => $pidVarieties) {
                 $volumes = [];
                 foreach ($pidVarieties as $v => $variantsInStock) {
+                    // Products-based branches bottle only 10ml; other variety
+                    // buckets stay out of their transfer form.
+                    if (!in_array((int) $v, $allowedBottleVolumes, true)) {
+                        continue;
+                    }
                     if (array_sum($variantsInStock) <= 0) {
                         continue; // This product has none of this volume.
                     }
@@ -435,9 +442,10 @@ class StockTransferController extends Controller
             return back()->withErrors(['to_branch_id' => 'The target branch must be different from your branch.'])->withInput();
         }
 
-        // Head Quarters may only be the target of Product Stock transfers.
-        if ($this->isBottleType($type) && $this->isHQBranch($toBranchId)) {
-            return back()->withErrors(['to_branch_id' => 'Head Quarters-Mikocheni only receives Product Stock transfers.'])->withInput();
+        // Products-based branches (including Head Quarters) only receive
+        // Product Stock transfers; they manage their own 10ml bottles locally.
+        if ($this->isBottleType($type) && $this->isProductsBasedTarget($toBranchId)) {
+            return back()->withErrors(['to_branch_id' => 'Products-based branches only receive Product Stock transfers.'])->withInput();
         }
 
         $rawItems = $request->input('items', []);
@@ -514,6 +522,12 @@ class StockTransferController extends Controller
         return $name !== null && mb_strtolower(trim($name)) === mb_strtolower(trim(StockManagerScope::HQ_BRANCH_NAME));
     }
 
+    /** HQ by name, or any branch stored with the products-based category. */
+    private function isProductsBasedTarget(int $branchId): bool
+    {
+        return $this->isHQBranch($branchId) || $this->scope->branchIsProductsBased($branchId);
+    }
+
     /**
      * Validate raw form items against the source branch stock and return the
      * enriched rows (with the columns needed for stock_transfer_items).
@@ -526,6 +540,9 @@ class StockTransferController extends Controller
 
         $resolved = [];
         $now = now()->toIso8601String();
+        // The source branch decides which bottlings may cross its boundary:
+        // products-based branches work with 10ml only.
+        $allowedBottleVolumes = $this->scope->allowedBottleVolumeNumbers($fromBranchId);
 
         if ($type === 'product') {
             $rows = $this->supabase->queryFresh('branch_stock', [
@@ -616,7 +633,7 @@ class StockTransferController extends Controller
                     $varietyVolume = trim((string) ($ri['volume'] ?? ''));
                     $varietyVariant = trim((string) ($ri['variant'] ?? ''));
                     $volumeInt = (int) $varietyVolume;
-                    if ($varietyVolume === '' || ! in_array($volumeInt, BottleStockService::VOLUMES, true)) {
+                    if ($varietyVolume === '' || ! in_array($volumeInt, $allowedBottleVolumes, true)) {
                         $errors[] = 'Select the bottle volume for '.($productMap[$pid]['name'] ?? 'product').'.';
 
                         continue;
@@ -702,6 +719,12 @@ class StockTransferController extends Controller
                 $volume = $this->bottles->parseVolume($label);
                 if ($volume === null) {
                     $errors[] = 'Every bottle row must have a valid volume.';
+
+                    continue;
+                }
+                if (! in_array($volume, $allowedBottleVolumes, true)) {
+                    $errors[] = 'Bottle transfers from this branch are limited to '
+                        .implode(' and ', $this->scope->allowedBottleVolumes($fromBranchId)).'.';
 
                     continue;
                 }
@@ -1036,9 +1059,9 @@ class StockTransferController extends Controller
             'limit' => 50,
         ]);
 
-        // Head Quarters-Mikocheni only receives Product Stock — hide any
-        // bottle / oil fragrance / bottle accessories transfer sent to it.
-        if ($this->isHQBranch((int) $branchId)) {
+        // Products-based branches only receive Product Stock — hide any
+        // bottle / oil fragrance / bottle accessories transfer sent to them.
+        if ($this->isProductsBasedTarget((int) $branchId)) {
             $transfers = array_values(array_filter(
                 $transfers,
                 fn ($t) => ! $this->isBottleType((string) ($t['stock_type'] ?? ''))
@@ -2050,7 +2073,7 @@ class StockTransferController extends Controller
         $type = (string) ($item['stock_type'] ?? 'product');
         $fromBranchId = (int) ($original['from_branch_id'] ?? 0);
         $toBranchId = (int) ($original['to_branch_id'] ?? 0);
-        if ($toBranchId === $fromBranchId || ($this->isBottleType($type) && $this->isHQBranch($toBranchId))) {
+        if ($toBranchId === $fromBranchId || ($this->isBottleType($type) && $this->isProductsBasedTarget($toBranchId))) {
             return back()->withErrors(['error' => 'This item cannot be re-sent to that branch.']);
         }
 

@@ -16,7 +16,7 @@ class SmOilFragranceController extends SmBaseController
 {
     public function index(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertOilFragranceAccess($request);
 
         $params = $this->branchParams($request, [
             'select' => '*',
@@ -47,7 +47,7 @@ class SmOilFragranceController extends SmBaseController
      */
     public function options(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertOilFragranceAccess($request);
 
         $branchId = $this->ownBranchId($request);
 
@@ -80,7 +80,7 @@ class SmOilFragranceController extends SmBaseController
 
     public function storeIn(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertOilFragranceAccess($request);
         $this->assertWritable($request);
 
         $branchId = $this->ownBranchId($request);
@@ -146,7 +146,7 @@ class SmOilFragranceController extends SmBaseController
 
     public function storeOut(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertOilFragranceAccess($request);
         $this->assertWritable($request);
 
         $branchId = $this->ownBranchId($request);
@@ -206,7 +206,7 @@ class SmOilFragranceController extends SmBaseController
 
     public function update(Request $request, int $id)
     {
-        $this->assertBottleAccess($request);
+        $this->assertOilFragranceAccess($request);
         $this->assertWritable($request);
 
         $validated = $request->validate([
@@ -252,7 +252,7 @@ class SmOilFragranceController extends SmBaseController
 
     public function destroy(Request $request, int $id)
     {
-        $this->assertBottleAccess($request);
+        $this->assertOilFragranceAccess($request);
         $this->assertWritable($request);
 
         $branchId = $this->ownBranchId($request);
@@ -285,7 +285,7 @@ class SmOilFragranceController extends SmBaseController
 
     public function movements(Request $request)
     {
-        $this->assertBottleAccess($request);
+        $this->assertOilFragranceAccess($request);
 
         $params = [
             'select' => '*',

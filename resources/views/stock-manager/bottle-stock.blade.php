@@ -10,9 +10,11 @@
         <a href="{{ route('stock-manager.bottle-broken') }}" style="background-color: #F89A1E;" class="hover:opacity-90 text-white px-4 py-2 rounded-lg text-sm font-medium mr-2">
             <i class="fas fa-broken-image mr-1"></i> Broken
         </a>
+        @if($canTransferBottleStock ?? true)
         <a href="{{ route('stock-manager.stock-transfers.create', ['type' => 'bottle']) }}" style="background-color: #F89A1E;" class="hover:opacity-90 text-white px-4 py-2 rounded-lg text-sm font-medium mr-2">
             <i class="fas fa-arrow-right-arrow-left mr-1"></i> Transfer Stock
         </a>
+        @endif
     @endif
     <a href="{{ route('stock-manager.bottle-movements') }}" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
         <i class="fas fa-history mr-1"></i> History
@@ -39,7 +41,7 @@
         <div class="relative flex-1">
             <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
             <input type="text" name="search" value="{{ request('search') }}"
-                placeholder="Search by volume (e.g. 50ml)"
+                placeholder="Search by volume (e.g. {{ $volumes[0] ?? '10ml' }})"
                 class="w-full pl-9 pr-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm">
         </div>
         <button type="submit" style="background-color: #F89A1E;" class="hover:opacity-90 text-white px-5 py-2.5 rounded-lg text-sm font-medium">

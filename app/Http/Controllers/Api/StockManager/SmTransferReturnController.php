@@ -107,7 +107,7 @@ class SmTransferReturnController extends SmBaseController
         $type = (string) ($item['stock_type'] ?? 'product');
         $fromBranchId = (int) ($original['from_branch_id'] ?? 0);
         $toBranchId = (int) ($original['to_branch_id'] ?? 0);
-        if ($toBranchId === $fromBranchId || ($this->isBottleType($type) && $this->isHQBranch($toBranchId))) {
+        if ($toBranchId === $fromBranchId || ($this->isBottleType($type) && $this->isProductsBasedTarget($toBranchId))) {
             $this->fail(['error' => 'This item cannot be re-sent to that branch.']);
         }
         $this->assertTransferTypeAccess($request, $type);

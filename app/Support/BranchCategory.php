@@ -8,9 +8,9 @@ namespace App\Support;
  * `autonomous` is the baseline and is what Dodoma is: a branch that does
  * everything, including bottles, oil fragrance and bottle accessories.
  *
- * `products_based` is a products-only branch, and is what Head Quarters-
- * Mikocheni is: its stock manager works with product stock alone. The bottles,
- * oil fragrance and bottle accessories screens are closed to it.
+ * `products_based` is what Head Quarters-Mikocheni is: its stock manager works
+ * with product stock and 10ml bottles only. Oil fragrance, bottle accessories
+ * and every bottle size other than 10ml stay closed to it.
  *
  * This replaces the branch-name check that used to decide that rule. The name
  * still matters elsewhere — Kinondoni keeps cross-branch stock monitoring and
@@ -22,7 +22,7 @@ class BranchCategory
     /** Works like Dodoma: every stock module is available. */
     public const AUTONOMOUS = 'autonomous';
 
-    /** Works like Head Quarters-Mikocheni: product stock only. */
+    /** Works like Head Quarters-Mikocheni: product stock + 10ml bottles only. */
     public const PRODUCTS_BASED = 'products_based';
 
     /**
@@ -41,7 +41,7 @@ class BranchCategory
     public static function label(?string $category): string
     {
         return match ($category) {
-            self::PRODUCTS_BASED => 'Products-only branch',
+            self::PRODUCTS_BASED => 'Products + 10ml bottles branch',
             self::AUTONOMOUS => 'Autonomous branch',
             default => 'Autonomous branch',
         };
@@ -51,7 +51,7 @@ class BranchCategory
     public static function description(?string $category): string
     {
         return match ($category) {
-            self::PRODUCTS_BASED => 'Product stock only — bottles, oil fragrance and bottle accessories are hidden.',
+            self::PRODUCTS_BASED => 'Product stock and 10ml bottles only — other bottle volumes, oil fragrance and bottle accessories are hidden.',
             default => 'Full branch — product stock, bottles, oil fragrance and bottle accessories.',
         };
     }

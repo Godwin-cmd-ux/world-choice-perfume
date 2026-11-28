@@ -11,8 +11,9 @@ import { smMenu } from '../../components/smsidebar';
 /**
  * New transfer — mobile twin of stock-transfers/create. Target branches,
  * branch stock options and per-product variety buckets all come from the
- * server; a products-only branch only offers the Product Stock type (its
- * bottle transfer attempts are refused with the website's 403).
+ * server. A products-based branch only offers Product Stock transfers (its
+ * bottle/oil/accessories attempts are refused with the website's 403), and its
+ * product bottling choices are limited to the 10ml it keeps locally.
  */
 export default function SmTransferNew() {
   const { data: scope } = useAsyncData(() => fetchSmScope(), []);
@@ -123,7 +124,7 @@ export default function SmTransferNew() {
         ))}
       </ChipRow>
       {productsOnly ? (
-        <Text style={styles.hint}>Products-only branch: Product Stock transfers only.</Text>
+        <Text style={styles.hint}>Products-based branch: Product Stock transfers only; 10ml bottling choices.</Text>
       ) : null}
 
       <GroupLabel>Destination</GroupLabel>

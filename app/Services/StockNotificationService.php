@@ -12,8 +12,9 @@ use Throwable;
  *
  * One alert is kept per branch/item/threshold. Reading it clears it from the
  * unread badge; it is not recreated on every page load while the stock is low.
- * Bottle and oil-fragrance alerts are skipped for products-only branches such
- * as Head Quarters-Mikocheni, where those stock modules are not used.
+ * Oil-fragrance alerts are skipped for products-based branches such as Head
+ * Quarters-Mikocheni, where that module is not used. Their Bottle Stock module
+ * does exist, but only for 10ml, so other bottle volumes cannot raise alerts.
  */
 class StockNotificationService
 {
@@ -49,30 +50,32 @@ class StockNotificationService
             ]);
 
             $branchNames = [];
-            $excludedBranchIds = [];
+            $oilExcludedBranchIds = [];
+            $bottleVolumeAllowlist = [];
             foreach ($branches as $branch) {
                 $id = (int) ($branch['id'] ?? 0);
                 if ($id <= 0) {
                     continue;
                 }
                 $branchNames[$id] = (string) ($branch['name'] ?? ('Branch #' . $id));
-                if ($this->isBottleExemptBranch($branch)) {
-                    $excludedBranchIds[$id] = true;
+                if ($this->isProductsBasedBranch($branch)) {
+                    $oilExcludedBranchIds[$id] = true;
+                    $bottleVolumeAllowlist[$id] = [10];
                 }
             }
 
             $existingKeys = $this->existingAlertKeys();
 
             $this->syncBrandProducts($branchNames, $existingKeys);
-            $this->syncBottles($branchNames, $excludedBranchIds, $existingKeys);
-            $this->syncOilFragrances($branchNames, $excludedBranchIds, $existingKeys);
+            $this->syncBottles($branchNames, $bottleVolumeAllowlist, $existingKeys);
+            $this->syncOilFragrances($branchNames, $oilExcludedBranchIds, $existingKeys);
         } catch (Throwable $e) {
             // Notifications must never break a stock page or a badge refresh.
             Log::warning('Stock notifications failed: ' . $e->getMessage());
         }
     }
 
-    private function isBottleExemptBranch(array $branch): bool
+    private function isProductsBasedBranch(array $branch): bool
     {
         $name = trim((string) ($branch['name'] ?? ''));
 
@@ -187,7 +190,7 @@ class StockNotificationService
         }
     }
 
-    private function syncBottles(array $branchNames, array $excludedBranchIds, array &$existingKeys): void
+    private function syncBottles(array $branchNames, array $volumeAllowlist, array &$existingKeys): void
     {
         $bottles = $this->supabase->queryFresh('bottle_stock', [
             'select' => 'id,branch_id,volume,variant,quantity',
@@ -197,7 +200,11 @@ class StockNotificationService
 
         foreach ($bottles as $row) {
             $branchId = (int) ($row['branch_id'] ?? 0);
-            if ($branchId <= 0 || isset($excludedBranchIds[$branchId])) {
+            if ($branchId <= 0) {
+                continue;
+            }
+            if (isset($volumeAllowlist[$branchId])
+                && !in_array((int) $bottleService->parseVolume((string) ($row['volume'] ?? '')), $volumeAllowlist[$branchId], true)) {
                 continue;
             }
 
