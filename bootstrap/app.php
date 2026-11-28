@@ -54,6 +54,22 @@ return Application::configure(basePath: dirname(__DIR__))
 
             $message = 'Your session expired or this page is no longer current. Reload the page and try again.';
 
+            // A stale sign-in form is the one case where the error page is the
+            // wrong answer: the member has typed a password into a page whose
+            // token predates a deploy or a session reset. Send them back to a
+            // freshly rendered form with a short explanation instead of making
+            // them work out which button to press.
+            if ($request->isMethod('POST')
+                && in_array($request->path(), ['login', 'verify-staff-access'], true)) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return redirect()->route('login')->with(
+                    $request->path() === 'verify-staff-access' ? 'staff_access_notice' : 'error',
+                    'Your sign-in page expired. Please try signing in again.'
+                );
+            }
+
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'message' => $message,

@@ -30,6 +30,21 @@ class CsrfSessionRecoveryTest extends TestCase
         $this->assertStringContainsString('Reload page', $response->getContent());
     }
 
+    public function test_a_stale_sign_in_post_returns_to_a_fresh_login_form(): void
+    {
+        $request = Request::create('/login', 'POST');
+        $request->setLaravelSession(app('session')->driver());
+
+        $response = $this->app->make(ExceptionHandler::class)->render(
+            $request,
+            new TokenMismatchException('CSRF token mismatch.')
+        );
+
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame(route('login'), $response->headers->get('Location'));
+        $this->assertSame('Your sign-in page expired. Please try signing in again.', session()->get('error'));
+    }
+
     public function test_an_xhr_token_mismatch_returns_a_clear_json_error(): void
     {
         $request = Request::create('/api/customers', 'POST', [], [], [], [
