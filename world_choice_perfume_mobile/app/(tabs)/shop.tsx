@@ -3,9 +3,9 @@ import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -78,14 +78,19 @@ function ProductCard({
   available: boolean;
   onPress: () => void;
 }) {
-  const image = (item.product.images ?? []).map((img) => img?.image_url).find(Boolean);
+  // A stock row can arrive without its embedded product if the catalogue
+  // changes mid-request; render a safe placeholder instead of throwing (a
+  // throw here unmounts the whole screen, which on release Android closes the
+  // app rather than showing a red box).
+  const product = item.product ?? ({} as StockItem['product']);
+  const image = (product.images ?? []).map((img) => img?.image_url).find(Boolean);
 
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
       accessibilityRole="button"
-      accessibilityLabel={item.product.name ?? 'Product'}
+      accessibilityLabel={product.name ?? 'Product'}
     >
       <View style={styles.cardImageWrap}>
         {image ? (
@@ -103,11 +108,11 @@ function ProductCard({
       </View>
       <View style={styles.cardBody}>
         <Text style={styles.cardName} numberOfLines={2}>
-          {item.product.name ?? 'Unnamed product'}
+          {product.name ?? 'Unnamed product'}
         </Text>
-        {item.product.brand ? (
+        {product.brand ? (
           <Text style={styles.cardBrand} numberOfLines={1}>
-            {item.product.brand}
+            {product.brand}
           </Text>
         ) : null}
         <Text style={[styles.cardAvailability, available && styles.cardAvailable]}>
@@ -181,7 +186,7 @@ export default function ShopScreen() {
 
   const brandOptions = [
     { value: 'all', label: 'All Brands' },
-    ...(data?.brands ?? []).map((b) => ({ value: b, label: b })),
+    ...(Array.isArray(data?.brands) ? data.brands : []).map((b) => ({ value: b, label: b })),
   ];
   if (brand !== 'all' && !brandOptions.some((o) => o.value === brand)) {
     brandOptions.splice(1, 0, { value: brand, label: brand });
@@ -191,7 +196,12 @@ export default function ShopScreen() {
     if (status === 'loading') return <LoadingView label="Loading products…" />;
     if (status === 'error' || !data) return <ErrorView message={error} onRetry={() => load()} />;
 
-    const items = data.products.filter((item) => item.product_id != null);
+    const items = (Array.isArray(data.products) ? data.products : []).filter(
+      (item) => item && item.product_id != null,
+    );
+    const availableIds = new Set(
+      (Array.isArray(data.available_product_ids) ? data.available_product_ids : []).map(Number),
+    );
 
     if (items.length === 0) {
       return (
@@ -210,10 +220,30 @@ export default function ShopScreen() {
       );
     }
 
+    // FlatList, not ScrollView: the catalogue is ~200 products with up to one
+    // remote image each, and a ScrollView mounts every card and starts every
+    // image download at once. On Android that memory spike gets the process
+    // killed (the app closes as soon as the shop opens). Virtualising the grid
+    // keeps only the visible cards and their images alive.
     return (
-      <ScrollView
+      <FlatList
+        data={items}
+        keyExtractor={(item, index) => `${String(item.product_id)}-${String(item.id ?? index)}`}
+        numColumns={2}
+        columnWrapperStyle={styles.gridRow}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        updateCellsBatchingPeriod={50}
+        windowSize={5}
+        removeClippedSubviews
+        ListHeaderComponent={
+          <Text style={styles.count}>
+            <Text style={styles.countStrong}>{items.length}</Text>{' '}
+            {items.length === 1 ? 'product' : 'products'}
+          </Text>
+        }
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -222,27 +252,19 @@ export default function ShopScreen() {
             colors={[COLORS.gold]}
           />
         }
-      >
-        <Text style={styles.count}>
-          <Text style={styles.countStrong}>{items.length}</Text>{' '}
-          {items.length === 1 ? 'product' : 'products'}
-        </Text>
-        <View style={styles.grid}>
-          {items.map((item, index) => (
-            <ProductCard
-              key={`${String(item.product_id)}-${String(item.id ?? index)}`}
-              item={item}
-              available={data.available_product_ids.includes(Number(item.product_id))}
-              onPress={() =>
-                router.push({
-                  pathname: '/product',
-                  params: { id: String(item.product_id) },
-                })
-              }
-            />
-          ))}
-        </View>
-      </ScrollView>
+        renderItem={({ item }) => (
+          <ProductCard
+            item={item}
+            available={availableIds.has(Number(item.product_id))}
+            onPress={() =>
+              router.push({
+                pathname: '/product',
+                params: { id: String(item.product_id) },
+              })
+            }
+          />
+        )}
+      />
     );
   };
 
@@ -399,13 +421,12 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontWeight: '700',
   },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  gridRow: {
     gap: 12,
   },
   card: {
-    width: '47.5%',
+    flex: 1,
+    maxWidth: '48.5%',
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
