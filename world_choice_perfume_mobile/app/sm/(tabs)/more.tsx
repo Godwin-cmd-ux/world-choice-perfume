@@ -30,6 +30,8 @@ export default function SmMore() {
   const canBottleAccessories = scope?.can_bottle_accessories ?? !productsOnly;
   const canMonitor = scope?.can_monitor_cross_branch ?? false;
   const canReturnedStock = scope?.can_returned_stock ?? false;
+  // Confidential Unit Costs module: HQ Mikocheni only, decided by the server.
+  const canManageUnitCosts = scope?.can_manage_unit_costs ?? false;
 
   const tools: { icon: keyof typeof Ionicons.glyphMap; title: string; hint: string; path: string }[] = [
     { icon: 'receipt-outline', title: 'Sales', hint: 'Your sales record + new sale', path: '/sm/sales' },
@@ -40,6 +42,15 @@ export default function SmMore() {
 
   if (canUseOrderModule()) {
     tools.splice(1, 0, { icon: 'list-outline', title: 'Orders', hint: 'Pending · Picked · Served', path: '/sm/orders' });
+  }
+
+  if (canManageUnitCosts) {
+    tools.splice(2, 0, {
+      icon: 'lock-closed-outline',
+      title: 'Unit Costs',
+      hint: 'Confidential · HQ only',
+      path: '/sm/unit-costs',
+    });
   }
 
   if (canBottleStock) {

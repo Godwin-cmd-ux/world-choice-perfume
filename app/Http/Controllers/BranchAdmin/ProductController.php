@@ -83,6 +83,18 @@ class ProductController extends Controller
             'updated_at' => now()->toIso8601String(),
         ]);
 
+        // Any branch's new product waits for HQ to assign its unit cost.
+        if ($product) {
+            (new \App\Services\ProductCostService($this->supabase))->registerProduct(
+                (int) $product['id'],
+                null,
+                null,
+                (int) (auth()->user()->branch_id ?? 0),
+                auth()->user()->supabase_id ?? auth()->id(),
+                false
+            );
+        }
+
         // Also create in SQLite for Eloquent compatibility
         $localProduct = Product::create([
             'name' => $validated['name'],

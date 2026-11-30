@@ -20,6 +20,7 @@ use App\Http\Controllers\StockManager\BottleAccessoriesController;
 use App\Http\Controllers\StockManager\NotificationController as StockManagerNotificationController;
 use App\Http\Controllers\StockManager\StockManagerController;
 use App\Http\Controllers\StockManager\StockTransferController;
+use App\Http\Controllers\StockManager\UnitCostController;
 use App\Http\Controllers\SuperAdmin\BackupController;
 use App\Http\Controllers\SuperAdmin\BranchController;
 use App\Http\Controllers\SuperAdmin\CashierApprovalController;
@@ -632,11 +633,20 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
 
         Route::get('/dashboard', [$smc, 'dashboard'])->name('dashboard');
 
+        // Stock Administration — Unit Costs. HQ Mikocheni stock management and
+        // the Super Administrator only; enforced here as well as in the menu.
+        Route::middleware('unit-cost.access')->group(function () {
+            $ucc = UnitCostController::class;
+            Route::get('/unit-costs', [$ucc, 'index'])->name('unit-costs.index');
+            Route::put('/unit-costs/{product}', [$ucc, 'update'])->name('unit-costs.update');
+        });
+
         // Notifications — stock alerts for the manager's current branch.
         $smn = StockManagerNotificationController::class;
         Route::get('/notifications', [$smn, 'index'])->name('notifications.index');
         Route::post('/notifications/mark-all-read', [$smn, 'markAllRead'])->name('notifications.mark-all-read');
         Route::post('/notifications/{notification}/mark-read', [$smn, 'markRead'])->name('notifications.mark-read');
+        Route::post('/notifications/{notification}/mark-unread', [$smn, 'markUnread'])->name('notifications.mark-unread');
 
         // Product Stock
         Route::get('/product-stock', [$smc, 'productStock'])->name('product-stock');

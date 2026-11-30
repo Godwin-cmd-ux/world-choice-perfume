@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Services\AuditService;
 use App\Services\CloudinaryService;
+use App\Services\ProductCostService;
 use App\Services\SupabaseService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -69,27 +70,56 @@ class ProductController extends Controller
             return (object) $p;
         });
 
-        return view('stock-manager.products.index', compact('products'));
+        // Prices live on the product's central cost row. The unit cost is
+        // attached only for HQ/Super Admin, so it never reaches another
+        // branch's page or its HTML.
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts();
+        $costs = (new ProductCostService($this->supabase))->forProducts($products->pluck('id')->all());
+        $products = $products->map(function ($product) use ($costs, $canManageUnitCosts) {
+            $cost = $costs[(int) $product->id] ?? [];
+            $product->selling_price = isset($cost['selling_price']) ? (float) $cost['selling_price'] : null;
+            if ($canManageUnitCosts) {
+                $product->unit_cost = isset($cost['unit_cost']) ? (float) $cost['unit_cost'] : null;
+            }
+
+            return $product;
+        });
+
+        return view('stock-manager.products.index', compact('products', 'canManageUnitCosts'));
     }
 
     public function create()
     {
-        return view('stock-manager.products.create', ['brands' => $this->registeredBrandNames()]);
+        return view('stock-manager.products.create', [
+            'brands' => $this->registeredBrandNames(),
+            'canManageUnitCosts' => ProductCostService::canManageUnitCosts(),
+        ]);
     }
 
     public function store(Request $request)
     {
         $brands = $this->registeredBrandNames();
 
-        $validated = $request->validate([
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts();
+
+        $rules = [
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
             'category' => 'required|in:Oil Fragrance,Brand Perfume',
             'sex_category' => 'nullable|in:male,female,unisex,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
+            'selling_price' => 'nullable|numeric|min:0',
             'images.*' => 'nullable|image|max:51200',
-        ], [
+        ];
+
+        // Only an authorized user may even submit a cost; the value is ignored
+        // for everyone else below regardless of what the request carries.
+        if ($canManageUnitCosts) {
+            $rules['unit_cost'] = 'nullable|numeric|min:0';
+        }
+
+        $validated = $request->validate($rules, [
             'brand.in' => 'The selected brand is not registered. Brands are added by the graphic designer.',
         ]);
 
@@ -109,6 +139,20 @@ class ProductController extends Controller
             'created_at' => now()->toIso8601String(),
             'updated_at' => now()->toIso8601String(),
         ]);
+
+        // Product-level pricing: the product, not each branch_stock row, now
+        // owns its selling price and unit cost. A branch manager's product has
+        // no cost yet, so it lands in the HQ Unit Costs pending queue.
+        if ($product) {
+            (new ProductCostService($this->supabase))->registerProduct(
+                (int) $product['id'],
+                isset($validated['selling_price']) ? (float) $validated['selling_price'] : null,
+                $canManageUnitCosts && isset($validated['unit_cost']) ? (float) $validated['unit_cost'] : null,
+                (int) (auth()->user()->branch_id ?? 0),
+                auth()->user()->supabase_id ?? auth()->id(),
+                $canManageUnitCosts
+            );
+        }
 
         // Upload images to Cloudinary
         if ($request->hasFile('images')) {
@@ -150,7 +194,14 @@ class ProductController extends Controller
             $brands[] = $currentBrand;
         }
 
-        return view('stock-manager.products.edit', ['product' => (object) $product, 'brands' => $brands]);
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts();
+
+        return view('stock-manager.products.edit', [
+            'product' => (object) $product,
+            'brands' => $brands,
+            'canManageUnitCosts' => $canManageUnitCosts,
+            'productCost' => (new ProductCostService($this->supabase))->forProduct((int) $productId) ?? [],
+        ]);
     }
 
     public function update(Request $request, $productId)
@@ -166,27 +217,53 @@ class ProductController extends Controller
             $brands[] = $currentBrand;
         }
 
-        $validated = $request->validate([
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts();
+
+        $rules = [
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
             'category' => 'required|in:Oil Fragrance,Brand Perfume',
             'sex_category' => 'nullable|in:male,female,unisex,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
+            'selling_price' => 'nullable|numeric|min:0',
             'is_active' => 'boolean',
             'images.*' => 'nullable|image|max:51200',
-        ], [
+        ];
+
+        if ($canManageUnitCosts) {
+            $rules['unit_cost'] = 'nullable|numeric|min:0';
+        }
+
+        $validated = $request->validate($rules, [
             'brand.in' => 'The selected brand is not registered. Brands are added by the graphic designer.',
         ]);
 
         $validated['is_active'] = $request->boolean('is_active');
         $validated['updated_at'] = now()->toIso8601String();
 
-        // Only persist the product's data columns — file uploads and timestamps
-        // are not database columns ("images" is a multipart file array).
-        $productData = collect($validated)->except(['images', 'updated_at'])->all();
+        // Only persist the product's own data columns — prices live on the
+        // product_costs row, and file uploads/timestamps are not columns.
+        $productData = collect($validated)->except(['images', 'updated_at', 'selling_price', 'unit_cost'])->all();
 
         $this->supabase->update('products', $productData, ['id' => $productId]);
+
+        // Pricing follows the product, not the stock rows.
+        $costs = new ProductCostService($this->supabase);
+        if (array_key_exists('selling_price', $validated)) {
+            $costs->updateSellingPrice(
+                (int) $productId,
+                $validated['selling_price'] !== null ? (float) $validated['selling_price'] : null,
+                (int) (auth()->user()->branch_id ?? 0)
+            );
+        }
+        if ($canManageUnitCosts && isset($validated['unit_cost'])) {
+            $costs->assignUnitCost(
+                (int) $productId,
+                (float) $validated['unit_cost'],
+                auth()->user()->supabase_id ?? auth()->id()
+            );
+        }
 
         // Also update in SQLite by matching name
         $product = $this->supabase->find('products', $productId);

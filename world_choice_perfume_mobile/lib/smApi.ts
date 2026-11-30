@@ -37,6 +37,8 @@ export interface SmScope {
   in_cross_branch: boolean;
   can_monitor_cross_branch: boolean;
   can_returned_stock?: boolean;
+  /** HQ Mikocheni + Super Admin only — Unit Costs module. */
+  can_manage_unit_costs?: boolean;
   monitorable_branches?: SmBranch[];
 }
 
@@ -181,7 +183,7 @@ export interface SmStockEntryFields {
   quantity: number;
   selling_price: number;
   variety_price?: number | null;
-  category: 'Oil Fragrance' | 'Brand Perfume';
+  category: 'Oil Fragrance' | 'Brand Perfume' | 'Measured Brand perfume';
   bottle_volume?: number | null;
   bottle_variant?: string | null;
   date_received: string;
@@ -193,7 +195,7 @@ export function createProductStockEntry(fields: SmStockEntryFields): Promise<{ m
 
 export function updateProductStock(
   stockId: number | string,
-  fields: { quantity: number; selling_price: number },
+  fields: { quantity: number; selling_price?: number },
 ): Promise<{ message: string }> {
   return apiPut<{ message: string }>(`/sm/product-stock/${stockId}`, fields);
 }
@@ -204,7 +206,7 @@ export function deleteProductStock(stockId: number | string): Promise<{ message:
 
 export function updateStockVariety(
   varietyId: number | string,
-  fields: { quantity: number; selling_price: number },
+  fields: { quantity: number; selling_price?: number },
 ): Promise<{ message: string }> {
   return apiPut<{ message: string }>(`/sm/product-stock/varieties/${varietyId}`, fields);
 }
@@ -769,6 +771,10 @@ export interface SmCatalogueProduct {
   description?: string | null;
   is_active?: boolean;
   created_at?: string | null;
+  /** Product-level price (product_costs), never a branch price. */
+  selling_price?: number | null;
+  /** Present only for HQ Mikocheni / Super Admin responses. */
+  unit_cost?: number | null;
   images?: { id?: number | string; image_url?: string | null }[] | null;
 }
 
@@ -787,6 +793,7 @@ export function fetchProductFormData(): Promise<{
   fundamentalIngredients: string[];
   categories: string[];
   sexCategories: string[];
+  can_manage_unit_costs?: boolean;
 }> {
   return apiGet('/sm/products/form-data');
 }
@@ -798,6 +805,10 @@ export interface SmProductFields {
   category: 'Oil Fragrance' | 'Brand Perfume';
   sex_category?: string | null;
   fundamental_ingredient?: string | null;
+  /** Central product selling price. */
+  selling_price?: number | null;
+  /** Only sent by HQ Mikocheni / Super Admin; the server rejects it otherwise. */
+  unit_cost?: number | null;
 }
 
 export function createProduct(
@@ -849,6 +860,47 @@ export function deleteProduct(id: number | string): Promise<{ message: string }>
 
 export function removeProductImage(imageId: number | string): Promise<{ message: string }> {
   return apiDelete<{ message: string }>(`/sm/product-images/${imageId}`);
+}
+
+/* ---------------------------- Unit costs (HQ) --------------------- */
+
+/** One row of the HQ Unit Costs queue — pending or assigned. */
+export interface SmUnitCostRow {
+  product_id: number;
+  product_name: string;
+  product_brand?: string;
+  product_category?: string;
+  product_image?: string | null;
+  branch_name?: string;
+  registered_at?: string | null;
+  selling_price?: number | null;
+  unit_cost?: number | null;
+  unit_cost_assigned_at?: string | null;
+  last_updated?: string | null;
+  due_at?: string | null;
+  remaining_seconds?: number | null;
+  overdue?: boolean;
+  notified?: boolean;
+}
+
+export interface SmUnitCostsPayload {
+  pending: SmUnitCostRow[];
+  assigned: SmUnitCostRow[];
+  counts: { pending: number; assigned: number; overdue: number };
+  deadline_hours: number;
+  server_now: string;
+  can_manage_unit_costs: boolean;
+}
+
+export function fetchUnitCosts(): Promise<SmUnitCostsPayload> {
+  return apiGet<SmUnitCostsPayload>('/sm/unit-costs');
+}
+
+export function assignUnitCost(
+  productId: number | string,
+  fields: { unit_cost: number; selling_price?: number | null },
+): Promise<{ message: string; row: SmUnitCostRow | null }> {
+  return apiPut<{ message: string; row: SmUnitCostRow | null }>(`/sm/unit-costs/${productId}`, fields);
 }
 
 /* --------------------- Profile / password (shared) ---------------- */

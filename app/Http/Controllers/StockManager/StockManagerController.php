@@ -53,7 +53,11 @@ class StockManagerController extends Controller
         $allowed = $this->bottleVolumeNumbers($branchId);
 
         return array_values(array_filter($rows, function ($row) use ($allowed) {
-            $volume = $this->bottles->parseVolume((string) ($row['volume'] ?? ''));
+            // Bottle stock rows arrive as arrays, but the movement lists have
+            // already been turned into objects by loadMovementsWithUser(); read
+            // the volume from either shape and keep the row as it came.
+            $label = is_array($row) ? ($row['volume'] ?? '') : ($row->volume ?? '');
+            $volume = $this->bottles->parseVolume((string) $label);
 
             return $volume !== null && in_array($volume, $allowed, true);
         }));
@@ -492,9 +496,35 @@ class StockManagerController extends Controller
 
         $totalValue = array_sum(array_map(fn ($r) => $r['quantity'] * $r['selling_price'], $rows));
 
+        // Cost and the profit derived from it are confidential. Strip them
+        // from the rows themselves for every branch role, so they cannot be
+        // read from a hidden field or a data- attribute either.
+        $canViewUnitCost = \App\Services\ProductCostService::canManageUnitCosts();
+        if (!$canViewUnitCost) {
+            foreach ($rows as &$row) {
+                unset($row['unit_cost'], $row['unit_profit']);
+            }
+            unset($row);
+        } else {
+            // HQ/Super Admin see the centralized product cost, not whatever a
+            // legacy branch_stock row happened to record.
+            $costRows = (new \App\Services\ProductCostService($this->supabase))
+                ->forProducts(array_map(fn ($row) => (int) ($row['product']->id ?? 0), $rows));
+            foreach ($rows as &$row) {
+                $productId = (int) ($row['product']->id ?? 0);
+                $central = $costRows[$productId]['unit_cost'] ?? null;
+                if ($central !== null) {
+                    $row['unit_cost'] = (float) $central;
+                    $row['unit_profit'] = (float) $row['selling_price'] - (float) $central;
+                }
+            }
+            unset($row);
+        }
+
         return view('stock-manager.product-stock', [
             'rows' => $rows,
             'totalValue' => $totalValue,
+            'canViewUnitCost' => $canViewUnitCost,
             'activeBranchName' => $this->scope->activeBranchName(),
             'inCrossBranch' => $this->scope->inCrossBranchMode(),
         ]);
@@ -562,21 +592,6 @@ class StockManagerController extends Controller
 
         $branchId = auth()->user()->branch_id;
 
-        // Measured Brand perfume uses 10ml bottles and unit cost = 10% of the
-        // Brand Perfume unit cost for the same product.
-        $brandPerfumeUnitCosts = [];
-        $brandStocks = $this->supabase->query('branch_stock', [
-            'branch_id' => "eq.{$branchId}",
-            'category' => 'eq.Brand Perfume',
-            'select' => 'product_id,buying_cost',
-        ]);
-        foreach ($brandStocks as $bs) {
-            $pid = (string) ($bs['product_id'] ?? '');
-            if ($pid !== '') {
-                $brandPerfumeUnitCosts[$pid] = (float) ($bs['buying_cost'] ?? 0);
-            }
-        }
-
         // Oil fragrance entries consume empty bottles from the manager's own
         // branch. Head Quarters bottles with its own bottle stock, so the
         // variety dropdown reflects this branch's availability.
@@ -588,7 +603,6 @@ class StockManagerController extends Controller
             'preselectCategory' => $preselect['category'] ?? null,
             'bottleVariants' => $this->bottles->variantStock($bottleBranchId),
             'bottleVariantsBranchName' => $this->scope->branchName($bottleBranchId),
-            'brandPerfumeUnitCosts' => $brandPerfumeUnitCosts,
         ]);
     }
 
@@ -608,7 +622,9 @@ class StockManagerController extends Controller
             'date_received' => 'required|date',
             'items' => 'required|array|min:1',
             'items.*.quantity' => 'required|integer|min:1',
-            'items.*.unit_cost' => 'required|numeric|min:0',
+            // Accepted for older clients but never used: the unit cost is
+            // read from the product, centrally.
+            'items.*.unit_cost' => 'nullable|numeric|min:0',
             'items.*.selling_price' => 'required|numeric|min:0',
             'items.*.variety_price' => 'nullable|numeric|min:0',
             'items.*.bottle_volume' => 'nullable|integer|in:6,10,12,30,50,100',
@@ -639,6 +655,11 @@ class StockManagerController extends Controller
             : [];
 
         // Measured Brand perfume unit cost/selling price are entered by the stock manager.
+
+        // The unit cost is a property of the product now, set by HQ Mikocheni.
+        // It is used for the stock movement/profit trail but never shown here.
+        $productUnitCost = (new \App\Services\ProductCostService($this->supabase))
+            ->unitCostFor((int) $validated['product_id']);
 
         // Resolve every line before writing anything, so a line that cannot be
         // bottled leaves the whole entry unrecorded instead of half saved.
@@ -697,7 +718,11 @@ class StockManagerController extends Controller
                 $effectivePrice = $varietyPrice;
             }
 
-            $unitCost = (float) $item['unit_cost'];
+            // Measured Brand perfume keeps its documented rule: its unit cost
+            // is 10% of the Brand Perfume product's centralized cost.
+            $unitCost = $category === 'Measured Brand perfume'
+                ? round($productUnitCost * 0.1, 2)
+                : $productUnitCost;
 
             $lines[] = [
                 'quantity' => $quantity,
@@ -914,10 +939,11 @@ class StockManagerController extends Controller
 
     public function updateProductStock(Request $request, $stockId)
     {
+        // Product Stock manages quantities only. Unit cost and selling price
+        // belong to the product (Products module / HQ Unit Costs), so any price
+        // posted here is ignored instead of overwriting the central values.
         $validated = $request->validate([
             'quantity' => 'required|integer|min:0',
-            'unit_cost' => 'required|numeric|min:0',
-            'selling_price' => 'required|numeric|min:0',
         ]);
 
         $branchId = auth()->user()->branch_id;
@@ -933,9 +959,9 @@ class StockManagerController extends Controller
 
         $oldQty = $stock['quantity'] ?? 0;
         $newQty = $validated['quantity'];
-        $newCost = (float) $validated['unit_cost'];
+        $newCost = (float) ($stock['buying_cost'] ?? 0);
         $oldPrice = $stock['selling_price'] ?? 0;
-        $newPrice = $validated['selling_price'];
+        $newPrice = $stock['selling_price'] ?? 0;
 
         // Plan the variety and bottle changes before writing anything. An
         // increase must have enough empty bottles, exactly like a normal oil
@@ -1015,8 +1041,6 @@ class StockManagerController extends Controller
 
         $this->supabase->update('branch_stock', [
             'quantity' => $newQty,
-            'buying_cost' => $newCost,
-            'selling_price' => $newPrice,
             'updated_at' => now()->toIso8601String(),
         ], ['id' => $stockId]);
 
@@ -1060,20 +1084,6 @@ class StockManagerController extends Controller
 
         $audit = new \App\Services\AuditService();
 
-        if ((float) $oldPrice !== (float) $newPrice) {
-            $audit->recordCriticalAction(
-                'price_customization',
-                'price_change_manual',
-                'Price Changed',
-                "Manual selling price change for product #{$stock['product_id']}: " . number_format((float) $oldPrice) . ' → ' . number_format((float) $newPrice) . ' TZS.',
-                ['branch_stock_id' => $stockId, 'product_id' => $stock['product_id'], 'old_price' => $oldPrice, 'new_price' => $newPrice],
-                'branch_stock',
-                (string) $stockId,
-                ['selling_price' => $oldPrice, 'quantity' => $oldQty],
-                ['selling_price' => $newPrice, 'quantity' => $newQty]
-            );
-        }
-
         if ($newQty != $oldQty) {
             $audit->recordCriticalAction(
                 'stock_adjusted',
@@ -1101,8 +1111,6 @@ class StockManagerController extends Controller
     {
         $validated = $request->validate([
             'quantity' => 'required|integer|min:0',
-            'unit_cost' => 'required|numeric|min:0',
-            'selling_price' => 'required|numeric|min:0',
         ]);
 
         $branchId = auth()->user()->branch_id;
@@ -1117,8 +1125,10 @@ class StockManagerController extends Controller
         $oldQty = (int) ($bucket['quantity'] ?? 0);
         $newQty = (int) $validated['quantity'];
         $oldPrice = (float) ($bucket['selling_price'] ?? 0);
-        $newPrice = (float) $validated['selling_price'];
-        $newCost = (float) $validated['unit_cost'];
+        // This screen edits quantity only; the price stays whatever the
+        // product's bottling already carries.
+        $newPrice = $oldPrice;
+        $newCost = (float) ($bucket['buying_cost'] ?? 0);
         $productId = (int) $bucket['product_id'];
         $label = $varietyService->pickLabel((int) $bucket['volume'], (string) $bucket['variant']);
         $volume = (int) $bucket['volume'];
@@ -1174,20 +1184,6 @@ class StockManagerController extends Controller
         }
 
         $audit = new \App\Services\AuditService();
-
-        if ($oldPrice !== $newPrice) {
-            $audit->recordCriticalAction(
-                'price_customization',
-                'variety_price_change_manual',
-                'Price Changed',
-                "Manual selling price change for product #{$productId} ({$label}): " . number_format($oldPrice, 2) . ' → ' . number_format($newPrice, 2) . ' TZS.',
-                ['branch_stock_varieties_id' => $bucket['id'], 'product_id' => $productId, 'label' => $label, 'old_price' => $oldPrice, 'new_price' => $newPrice],
-                'branch_stock_varieties',
-                (string) $bucket['id'],
-                ['selling_price' => $oldPrice],
-                ['selling_price' => $newPrice]
-            );
-        }
 
         if ($newQty !== $oldQty) {
             $audit->recordCriticalAction(

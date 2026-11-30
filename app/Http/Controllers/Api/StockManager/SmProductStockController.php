@@ -232,7 +232,13 @@ class SmProductStockController extends SmBaseController
 
         $varietyPrice = (float) ($validated['variety_price'] ?? 0);
         $effectivePrice = (float) $validated['selling_price'];
-        $unitCost = (float) ($validated['unit_cost'] ?? 0);
+
+        // Cost comes from the product's central record, never from the form.
+        $productUnitCost = (new \App\Services\ProductCostService($this->supabase))
+            ->unitCostFor((int) $validated['product_id']);
+        $unitCost = $category === 'Measured Brand perfume'
+            ? round($productUnitCost * 0.1, 2)
+            : $productUnitCost;
         if ($category === 'Oil Fragrance' && $bottleVolume && $varietyPrice > 0) {
             $effectivePrice = $varietyPrice;
         }
@@ -394,7 +400,10 @@ class SmProductStockController extends SmBaseController
 
         $validated = $request->validate([
             'quantity' => 'required|integer|min:0',
-            'selling_price' => 'required|numeric|min:0',
+            // Prices belong to the product now. Accepted so older app builds
+            // keep working, but ignored — Product Stock edits quantity only.
+            'selling_price' => 'nullable|numeric|min:0',
+            'unit_cost' => 'nullable|numeric|min:0',
         ]);
 
         $branchId = $this->ownBranchId($request);
@@ -411,11 +420,9 @@ class SmProductStockController extends SmBaseController
         $oldQty = $stock['quantity'] ?? 0;
         $newQty = $validated['quantity'];
         $oldPrice = $stock['selling_price'] ?? 0;
-        $newPrice = $validated['selling_price'];
 
         $this->supabase->update('branch_stock', [
             'quantity' => $newQty,
-            'selling_price' => $newPrice,
             'updated_at' => now()->toIso8601String(),
         ], ['id' => $stockId]);
 
@@ -481,20 +488,6 @@ class SmProductStockController extends SmBaseController
 
         $audit = new AuditService();
 
-        if ((float) $oldPrice !== (float) $newPrice) {
-            $audit->recordCriticalAction(
-                'price_customization',
-                'price_change_manual',
-                'Price Changed',
-                "Manual selling price change for product #{$stock['product_id']}: ".number_format((float) $oldPrice).' → '.number_format((float) $newPrice).' TZS.',
-                ['branch_stock_id' => $stockId, 'product_id' => $stock['product_id'], 'old_price' => $oldPrice, 'new_price' => $newPrice],
-                'branch_stock',
-                (string) $stockId,
-                ['selling_price' => $oldPrice, 'quantity' => $oldQty],
-                ['selling_price' => $newPrice, 'quantity' => $newQty]
-            );
-        }
-
         if ($newQty != $oldQty) {
             $audit->recordCriticalAction(
                 'stock_adjusted',
@@ -555,7 +548,8 @@ class SmProductStockController extends SmBaseController
 
         $validated = $request->validate([
             'quantity' => 'required|integer|min:0',
-            'selling_price' => 'required|numeric|min:0',
+            // Prices belong to the product; accepted but ignored for older apps.
+            'selling_price' => 'nullable|numeric|min:0',
             'unit_cost' => 'nullable|numeric|min:0',
         ]);
 
@@ -571,9 +565,9 @@ class SmProductStockController extends SmBaseController
         $oldQty = (int) ($bucket['quantity'] ?? 0);
         $newQty = (int) $validated['quantity'];
         $oldPrice = (float) ($bucket['selling_price'] ?? 0);
-        $newPrice = (float) $validated['selling_price'];
+        $newPrice = $oldPrice;
         $oldCost = (float) ($bucket['buying_cost'] ?? 0);
-        $newCost = array_key_exists('unit_cost', $validated) ? (float) $validated['unit_cost'] : $oldCost;
+        $newCost = $oldCost;
         $productId = (int) $bucket['product_id'];
         $label = $varietyService->pickLabel((int) $bucket['volume'], (string) $bucket['variant']);
 

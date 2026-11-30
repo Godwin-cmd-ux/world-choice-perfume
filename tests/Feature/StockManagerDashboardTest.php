@@ -56,10 +56,14 @@ class StockManagerDashboardTest extends TestCase
      * @param array $sales     rows the sales queries answer with
      * @param array $products  rows the products query answers with
      */
-    private function fakeSupabase(array $stock, array $sales = [], array $products = []): void
+    private function fakeSupabase(array $stock, array $sales = [], array $products = [], array $movements = []): void
     {
-        Http::fake(function ($request) use ($stock, $sales, $products) {
+        Http::fake(function ($request) use ($stock, $sales, $products, $movements) {
             $url = $request->url();
+
+            if (str_contains($url, '/rest/v1/bottle_stock_movements')) {
+                return Http::response($movements, 200);
+            }
 
             if (str_contains($url, '/rest/v1/branch_stock')) {
                 // The low-stock page filters at the source; honour it so the
@@ -179,6 +183,27 @@ class StockManagerDashboardTest extends TestCase
         $response->assertSee('<option value="Brand Perfume" selected>', false);
         $response->assertSee('<input type="hidden" name="product_id" id="product_id" value="1">', false);
         $response->assertSee('id="product_search" value="Reef 33 — Reef"', false);
+    }
+
+    public function test_the_dashboard_renders_recent_bottle_movements(): void
+    {
+        // Movement rows reach the dashboard as objects (loadMovementsWithUser
+        // turns them into objects for performedBy), so the bottle-volume
+        // filter must read them that way and still return them as objects.
+        $this->fakeSupabase($this->stockRows(), [], [], [
+            [
+                'id' => 1, 'volume' => '10ml', 'type' => 'stock_in', 'quantity' => 5,
+                'reason' => 'Monthly restock', 'performed_by' => null,
+                'created_at' => '2026-11-30T08:00:00+00:00',
+            ],
+        ]);
+        $this->actingAsStockManager();
+
+        $response = $this->get('/stock-manager/dashboard');
+
+        $response->assertOk();
+        $response->assertSee('Recent Bottle Movements');
+        $response->assertSee('Monthly restock');
     }
 
     public function test_the_dashboard_sales_card_counts_only_this_managers_own_sales(): void

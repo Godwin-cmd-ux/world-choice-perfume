@@ -39,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'cashier-cross-branch.readonly' => \App\Http\Middleware\EnsureCashierCrossBranchReadOnly::class,
             'customer-care.hq' => \App\Http\Middleware\EnsureHeadQuarterCustomerCare::class,
             'orders.branch' => \App\Http\Middleware\EnsureOrderModuleAccess::class,
+            'unit-cost.access' => \App\Http\Middleware\EnsureUnitCostAccess::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

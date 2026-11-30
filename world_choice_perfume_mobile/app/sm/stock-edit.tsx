@@ -20,12 +20,10 @@ export default function SmStockEdit() {
     variety_id?: string;
     label?: string;
     quantity?: string;
-    price?: string;
   }>();
 
   const isVariety = params.kind === 'variety';
   const [quantity, setQuantity] = useState(params.quantity ?? '');
-  const [price, setPrice] = useState(params.price ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -36,7 +34,9 @@ export default function SmStockEdit() {
     setFieldErrors({});
     setBusy(true);
     try {
-      const fields = { quantity: Number(quantity), selling_price: Number(price) };
+      // Product Stock edits the quantity only. Selling prices live on the
+      // product now, so there is no price to post here.
+      const fields = { quantity: Number(quantity) };
       if (isVariety) {
         if (!params.variety_id) throw new Error('Variety stock record not found.');
         await updateStockVariety(params.variety_id, fields);
@@ -74,21 +74,16 @@ export default function SmStockEdit() {
         keyboardType="number-pad"
         error={fieldErrors.quantity}
       />
-      <AuthField
-        label="Selling price (TZS)"
-        value={price}
-        onChangeText={setPrice}
-        placeholder="0"
-        icon="cash-outline"
-        keyboardType="numeric"
-        error={fieldErrors.selling_price}
+      <Banner
+        kind="connection"
+        message="Selling prices are managed on the product, not per stock line."
       />
 
       <GoldButton
         label="Save changes"
         icon="checkmark-circle-outline"
         loading={busy}
-        disabled={!quantity || !price}
+        disabled={!quantity}
         onPress={submit}
         style={{ marginTop: 8 }}
       />

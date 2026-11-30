@@ -57,6 +57,31 @@
                     @error('category') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
 
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Selling Price (TZS)</label>
+                        <input type="number" name="selling_price" value="{{ old('selling_price', $productCost['selling_price'] ?? '') }}" min="0" step="0.01"
+                            class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 @error('selling_price') border-red-500 @enderror">
+                        <p class="text-[11px] text-gray-400 mt-1">Part of the product's centralized information.</p>
+                        @error('selling_price') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                    </div>
+
+                    @if($canManageUnitCosts ?? false)
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Unit Cost (TZS)</label>
+                            <input type="number" name="unit_cost" value="{{ old('unit_cost', $productCost['unit_cost'] ?? '') }}" min="0" step="0.01"
+                                class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 @error('unit_cost') border-red-500 @enderror">
+                            <p class="text-[11px] text-gray-400 mt-1">Confidential. Shown only to HQ Mikocheni and the Super Administrator.</p>
+                            @error('unit_cost') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                        </div>
+                    @else
+                        <div class="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
+                            <p class="text-xs font-medium text-gray-600"><i class="fas fa-lock mr-1"></i>Unit cost</p>
+                            <p class="text-[11px] text-gray-500 mt-1">Managed by HQ Mikocheni and not visible to this branch.</p>
+                        </div>
+                    @endif
+                </div>
+
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Sex Category</label>
                     <select name="sex_category"

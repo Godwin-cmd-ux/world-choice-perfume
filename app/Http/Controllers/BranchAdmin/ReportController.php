@@ -51,7 +51,11 @@ class ReportController extends Controller
     public function stock()
     {
         return view('reports.stock', array_merge(
-            ['report' => $this->branchReports->stock($this->branchId())],
+            [
+                'report' => $this->branchReports->stock($this->branchId()),
+                // Unit cost is confidential to HQ Mikocheni / Super Admin.
+                'canViewUnitCost' => false,
+            ],
             $this->pageContext()
         ));
     }
@@ -77,6 +81,8 @@ class ReportController extends Controller
                 'startDate' => $startDate,
                 'endDate' => $endDate,
                 'rangeLabel' => $startDate->format('M d, Y') . ' – ' . $endDate->format('M d, Y'),
+                // Cost and any profit derived from it stay with HQ.
+                'canViewUnitCost' => false,
             ],
             $this->pageContext()
         ));

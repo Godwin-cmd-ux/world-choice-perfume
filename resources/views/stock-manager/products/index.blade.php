@@ -28,6 +28,10 @@
                     <th class="text-left px-4">Category</th>
                     <th class="text-left px-4">Ingredient</th>
                     <th class="text-left px-4">Sex Category</th>
+                    <th class="text-right px-4">Selling Price</th>
+                    @if($canManageUnitCosts ?? false)
+                        <th class="text-right px-4">Unit Cost</th>
+                    @endif
                     <th class="text-center px-4">Status</th>
                     <th class="text-center px-4">Actions</th>
                 </tr>
@@ -67,6 +71,10 @@
                                 <span class="text-gray-400">-</span>
                             @endif
                         </td>
+                        <td class="px-4 text-right">{{ $product->selling_price !== null ? 'TZS ' . number_format($product->selling_price) : '—' }}</td>
+                        @if($canManageUnitCosts ?? false)
+                            <td class="px-4 text-right">{{ $product->unit_cost !== null ? 'TZS ' . number_format($product->unit_cost) : 'Pending' }}</td>
+                        @endif
                         <td class="px-4 text-center">
                             <span class="px-2 py-1 rounded-full text-xs {{ $product->is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700' }}">
                                 {{ $product->is_active ? 'Active' : 'Inactive' }}
@@ -88,7 +96,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="py-8 text-center text-gray-400">No products yet. Add your first product!</td></tr>
+                    <tr><td colspan="{{ ($canManageUnitCosts ?? false) ? 10 : 9 }}" class="py-8 text-center text-gray-400">No products yet. Add your first product!</td></tr>
                 @endforelse
             </tbody>
         </table>

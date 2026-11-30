@@ -2,7 +2,7 @@
 
 @section('title', 'Notifications')
 @section('header', 'Notifications')
-@section('header-subtitle', 'Low-stock alerts for your current branch')
+@section('header-subtitle', 'Stock and unit-cost alerts for your current branch')
 
 @section('header-actions')
     @if($readOnly)
@@ -48,13 +48,22 @@
                             {{ $n->created_at ? \Carbon\Carbon::parse($n->created_at)->setTimezone('Africa/Dar_es_Salaam')->format('M d, Y H:i') : '—' }}
                         </td>
                         <td class="px-4 text-center">
-                            @if(!($n->is_read ?? false) && !$readOnly)
-                                <form method="POST" action="{{ route('stock-manager.notifications.mark-read', $n->id) }}" class="inline">
-                                    @csrf
-                                    <button type="submit" class="text-emerald-600 hover:text-emerald-800 text-xs" title="Mark as read">
-                                        <i class="fas fa-check"></i>
-                                    </button>
-                                </form>
+                            @if(!$readOnly)
+                                @if(!($n->is_read ?? false))
+                                    <form method="POST" action="{{ route('stock-manager.notifications.mark-read', $n->id) }}" class="inline">
+                                        @csrf
+                                        <button type="submit" class="text-emerald-600 hover:text-emerald-800 text-xs" title="Mark as read">
+                                            <i class="fas fa-check"></i>
+                                        </button>
+                                    </form>
+                                @else
+                                    <form method="POST" action="{{ route('stock-manager.notifications.mark-unread', $n->id) }}" class="inline">
+                                        @csrf
+                                        <button type="submit" class="text-gray-400 hover:text-gray-600 text-xs" title="Mark as unread">
+                                            <i class="fas fa-envelope"></i>
+                                        </button>
+                                    </form>
+                                @endif
                             @endif
                         </td>
                     </tr>
@@ -62,7 +71,7 @@
                     <tr>
                         <td colspan="5" class="py-12 text-center text-gray-400">
                             <i class="fas fa-bell text-3xl mb-2 block"></i>
-                            No stock notifications for this branch
+                            No notifications for this branch
                         </td>
                     </tr>
                 @endforelse

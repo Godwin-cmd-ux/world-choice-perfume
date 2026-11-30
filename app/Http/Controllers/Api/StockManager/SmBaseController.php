@@ -278,7 +278,16 @@ abstract class SmBaseController extends Controller
             // The Returned Stock module is the Kinondoni manager's only — the
             // same person allowed to monitor branches, by website design.
             'can_returned_stock' => $this->canMonitorCrossBranch($request),
+            // Unit Costs is the HQ Mikocheni manager's module (Super Admin
+            // through the website); branch managers never see the link.
+            'can_manage_unit_costs' => $this->canManageUnitCosts($request),
         ];
+    }
+
+    /** The same HQ / Super Admin rule the website applies, for this session. */
+    protected function canManageUnitCosts(Request $request): bool
+    {
+        return \App\Services\ProductCostService::canManageUnitCosts($this->user($request));
     }
 
     /**

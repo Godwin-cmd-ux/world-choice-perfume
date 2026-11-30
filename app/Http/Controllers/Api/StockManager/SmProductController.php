@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\StockManager;
 use App\Http\Controllers\Api\StockManager\SmBaseController;
 use App\Services\AuditService;
 use App\Services\CloudinaryService;
+use App\Services\ProductCostService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -50,8 +51,24 @@ class SmProductController extends SmBaseController
             });
         }
 
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts($this->user($request));
+        $products = array_values($products);
+        $costs = (new ProductCostService($this->supabase))->forProducts(array_map(fn ($p) => (int) ($p['id'] ?? 0), $products));
+
+        foreach ($products as &$product) {
+            // Legacy columns on the products table are never the source of
+            // truth, and unit cost must not leave the HQ/Super Admin audience.
+            unset($product['unit_cost'], $product['costing_volume']);
+            $cost = $costs[(int) ($product['id'] ?? 0)] ?? [];
+            $product['selling_price'] = isset($cost['selling_price']) ? (float) $cost['selling_price'] : null;
+            if ($canManageUnitCosts) {
+                $product['unit_cost'] = isset($cost['unit_cost']) ? (float) $cost['unit_cost'] : null;
+            }
+        }
+        unset($product);
+
         return response()->json([
-            'products' => array_values($products),
+            'products' => $products,
             'brands' => $this->registeredBrandNames(),
         ]);
     }
@@ -64,6 +81,9 @@ class SmProductController extends SmBaseController
             'fundamentalIngredients' => self::FUNDAMENTAL_INGREDIENTS,
             'categories' => ['Oil Fragrance', 'Brand Perfume'],
             'sexCategories' => ['male', 'female', 'unisex', 'accessories'],
+            // Unit cost is only shown to HQ Mikocheni / Super Admin; selling
+            // price is editable by every product manager.
+            'can_manage_unit_costs' => ProductCostService::canManageUnitCosts($this->user($request)),
         ]);
     }
 
@@ -80,12 +100,15 @@ class SmProductController extends SmBaseController
             'category' => 'required|in:Oil Fragrance,Brand Perfume',
             'sex_category' => 'nullable|in:male,female,unisex,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
+            'selling_price' => 'nullable|numeric|min:0',
+            'unit_cost' => ProductCostService::canManageUnitCosts($this->user($request)) ? 'nullable|numeric|min:0' : 'prohibited',
             'images.*' => 'nullable|image|max:51200',
         ], [
             'brand.in' => 'The selected brand is not registered. Brands are added by the graphic designer.',
         ]);
 
         $category = $validated['category'];
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts($this->user($request));
 
         $product = $this->supabase->insert('products', [
             'name' => $validated['name'],
@@ -111,6 +134,18 @@ class SmProductController extends SmBaseController
                 'sex_category' => $validated['sex_category'] ?? null,
                 'fundamental_ingredient' => $validated['fundamental_ingredient'] ?? null,
             ]);
+        }
+
+        if ($product) {
+            $staff = $this->user($request);
+            (new ProductCostService($this->supabase))->registerProduct(
+                (int) $product['id'],
+                isset($validated['selling_price']) ? (float) $validated['selling_price'] : null,
+                $canManageUnitCosts && isset($validated['unit_cost']) ? (float) $validated['unit_cost'] : null,
+                (int) ($staff['branch_id'] ?? 0),
+                $staff['id'] ?? null,
+                $canManageUnitCosts
+            );
         }
 
         if ($request->hasFile('images')) {
@@ -146,6 +181,14 @@ class SmProductController extends SmBaseController
             $brands[] = $currentBrand;
         }
 
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts($this->user($request));
+        unset($product['unit_cost'], $product['costing_volume']);
+        $cost = (new ProductCostService($this->supabase))->forProduct($productId) ?? [];
+        $product['selling_price'] = isset($cost['selling_price']) ? (float) $cost['selling_price'] : null;
+        if ($canManageUnitCosts) {
+            $product['unit_cost'] = isset($cost['unit_cost']) ? (float) $cost['unit_cost'] : null;
+        }
+
         return response()->json([
             'product' => $product,
             'brands' => $brands,
@@ -176,18 +219,38 @@ class SmProductController extends SmBaseController
             'sex_category' => 'nullable|in:male,female,unisex,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
             'is_active' => 'boolean',
+            'selling_price' => 'nullable|numeric|min:0',
+            'unit_cost' => ProductCostService::canManageUnitCosts($this->user($request)) ? 'nullable|numeric|min:0' : 'prohibited',
             'images.*' => 'nullable|image|max:51200',
         ], [
             'brand.in' => 'The selected brand is not registered. Brands are added by the graphic designer.',
         ]);
 
+        $canManageUnitCosts = ProductCostService::canManageUnitCosts($this->user($request));
         $validated['is_active'] = $request->boolean('is_active');
         $validated['updated_at'] = now()->toIso8601String();
 
-        // Only data columns — "images" is a multipart file array, not a column.
-        $productData = collect($validated)->except(['images', 'updated_at'])->all();
+        // Prices live on the product_costs row, not in the products table.
+        $productData = collect($validated)->except(['images', 'updated_at', 'selling_price', 'unit_cost'])->all();
 
         $this->supabase->update('products', $productData, ['id' => $productId]);
+
+        $costs = new ProductCostService($this->supabase);
+        $staff = $this->user($request);
+        if (array_key_exists('selling_price', $validated)) {
+            $costs->updateSellingPrice(
+                $productId,
+                $validated['selling_price'] !== null ? (float) $validated['selling_price'] : null,
+                (int) ($staff['branch_id'] ?? 0)
+            );
+        }
+        if ($canManageUnitCosts && isset($validated['unit_cost'])) {
+            $costs->assignUnitCost(
+                $productId,
+                (float) $validated['unit_cost'],
+                $staff['id'] ?? null
+            );
+        }
 
         $product = $this->supabase->find('products', $productId);
         if ($product) {

@@ -61,6 +61,7 @@ export default function SmLayout() {
       <Stack.Screen name="orders" />
       <Stack.Screen name="products" />
       <Stack.Screen name="product-form" />
+      <Stack.Screen name="unit-costs" />
       <Stack.Screen name="transfer-new" />
       <Stack.Screen name="transfer-detail" />
       <Stack.Screen name="incoming" />

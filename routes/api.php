@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\StockManager\SmProductStockController;
 use App\Http\Controllers\Api\StockManager\SmSalesController;
 use App\Http\Controllers\Api\StockManager\SmTransferController;
 use App\Http\Controllers\Api\StockManager\SmTransferReturnController;
+use App\Http\Controllers\Api\StockManager\SmUnitCostController;
 use App\Http\Controllers\Api\HomeController;
 use App\Http\Controllers\Api\InfoMailWebhookController;
 use App\Http\Controllers\Api\StaffAuthController;
@@ -379,6 +380,10 @@ Route::middleware(EnsureStaffSessionApi::class.':stock_manager')->prefix('sm')->
     Route::put('/products/{product}', [SmProductController::class, 'update']);
     Route::delete('/products/{product}', [SmProductController::class, 'destroy']);
     Route::delete('/product-images/{image}', [SmProductController::class, 'removeImage']);
+
+    // Unit Costs — HQ Mikocheni only (403 for every other branch).
+    Route::get('/unit-costs', [SmUnitCostController::class, 'index']);
+    Route::put('/unit-costs/{product}', [SmUnitCostController::class, 'update']);
 
     // Shared profile / password (same ProfileController twins as admin/GD).
     Route::get('/profile', [AdminSettingsController::class, 'profile']);

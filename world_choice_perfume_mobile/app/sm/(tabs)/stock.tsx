@@ -148,7 +148,7 @@ export default function SmStock() {
                   title={row.label}
                   subtitle={row.category ?? undefined}
                   lines={[
-                    `${row.quantity} units · ${formatMoney(row.selling_price)} TZS each`,
+                    `${row.quantity} units · ${formatMoney(row.selling_price)} each`,
                     row.date_received ? `Received ${row.date_received}` : null,
                   ]}
                   badge={isVariety ? 'Variety' : undefined}
@@ -165,7 +165,6 @@ export default function SmStock() {
                             variety_id: String(varietyId ?? ''),
                             label: row.label,
                             quantity: String(row.quantity),
-                            price: String(row.selling_price),
                           },
                         })
                       }

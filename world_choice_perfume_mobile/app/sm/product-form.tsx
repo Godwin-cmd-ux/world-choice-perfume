@@ -39,6 +39,8 @@ export default function SmProductForm() {
   const [sex, setSex] = useState('');
   const [ingredient, setIngredient] = useState('');
   const [description, setDescription] = useState('');
+  const [sellingPrice, setSellingPrice] = useState('');
+  const [unitCost, setUnitCost] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [images, setImages] = useState<PickedImage[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -56,10 +58,15 @@ export default function SmProductForm() {
     setSex(p.sex_category ?? '');
     setIngredient(p.fundamental_ingredient ?? '');
     setDescription(p.description ?? '');
+    setSellingPrice(p.selling_price != null ? String(p.selling_price) : '');
+    setUnitCost(p.unit_cost != null ? String(p.unit_cost) : '');
     setIsActive(p.is_active !== false);
   }
 
   const brands = existing?.brands ?? formData?.brands ?? [];
+  // Unit cost is confidential: only HQ Mikocheni (and Super Admin) may see or
+  // set it. Every other manager only edits the selling price.
+  const canManageUnitCosts = formData?.can_manage_unit_costs ?? false;
 
   const pickImages = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -91,7 +98,11 @@ export default function SmProductForm() {
         category,
         sex_category: sex || null,
         fundamental_ingredient: ingredient || null,
+        selling_price: sellingPrice.trim() === '' ? null : Number(sellingPrice),
       };
+      if (canManageUnitCosts && unitCost.trim() !== '') {
+        fields.unit_cost = Number(unitCost);
+      }
       if (isEdit && params.id) {
         await updateProduct(params.id, { ...fields, is_active: isActive }, images.length ? images : undefined);
       } else {
@@ -160,6 +171,34 @@ export default function SmProductForm() {
         autoCapitalize="sentences"
       />
 
+      <GroupLabel>Pricing</GroupLabel>
+      <AuthField
+        label="Selling price (TZS)"
+        value={sellingPrice}
+        onChangeText={setSellingPrice}
+        placeholder="e.g. 25000"
+        icon="cash-outline"
+        keyboardType="numeric"
+        error={fieldErrors.selling_price}
+      />
+      <Text style={styles.priceHint}>Shown on the shop and used by every branch.</Text>
+      {canManageUnitCosts ? (
+        <>
+          <AuthField
+            label="Unit cost (TZS) — confidential"
+            value={unitCost}
+            onChangeText={setUnitCost}
+            placeholder="e.g. 15000"
+            icon="lock-closed-outline"
+            keyboardType="numeric"
+            error={fieldErrors.unit_cost}
+          />
+          <Text style={styles.priceHint}>Only HQ Mikocheni and the Super Admin can see this value.</Text>
+        </>
+      ) : (
+        <Text style={styles.priceHint}>Unit cost is assigned by the HQ Mikocheni stock manager.</Text>
+      )}
+
       <GroupLabel>Photos</GroupLabel>
       <Pressable onPress={pickImages} style={({ pressed }) => [styles.pickBtn, pressed && styles.pressed]} accessibilityRole="button">
         <Text style={styles.pickBtnText}>{images.length ? `Change photos (${images.length} selected)` : 'Pick photos'}</Text>
@@ -199,6 +238,7 @@ export default function SmProductForm() {
 const styles = StyleSheet.create({
   loading: { color: COLORS.textMuted, fontSize: 13 },
   label: { color: COLORS.textSecondary, fontSize: 12.5, fontWeight: '700', marginTop: 6 },
+  priceHint: { color: COLORS.textMuted, fontSize: 11.5, marginTop: -2 },
   pickBtn: {
     backgroundColor: SM_ACCENT.soft,
     borderWidth: 1,

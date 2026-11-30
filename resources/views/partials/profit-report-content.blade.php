@@ -117,12 +117,18 @@
                         <th class="text-left px-4">Branch</th>
                     @endif
                     <th class="text-right px-4">Quantity</th>
-                    <th class="text-right px-4">Unit Cost</th>
+                    @if($canViewUnitCost ?? true)
+                        <th class="text-right px-4">Unit Cost</th>
+                    @endif
                     <th class="text-right px-4">Selling Price</th>
-                    <th class="text-right px-4">Profit / Unit</th>
+                    @if($canViewUnitCost ?? true)
+                        <th class="text-right px-4">Profit / Unit</th>
+                    @endif
                     <th class="text-right px-4">Stock Value</th>
-                    <th class="text-right px-4">Potential Profit</th>
-                    <th class="text-right px-4">Margin</th>
+                    @if($canViewUnitCost ?? true)
+                        <th class="text-right px-4">Potential Profit</th>
+                        <th class="text-right px-4">Margin</th>
+                    @endif
                 </tr>
             </thead>
             <tbody>
@@ -138,15 +144,21 @@
                             <td class="px-4 text-gray-500">{{ $row['branch'] }}</td>
                         @endif
                         <td class="px-4 text-right">{{ number_format($row['quantity']) }}</td>
-                        <td class="px-4 text-right">TZS {{ number_format($row['unit_cost']) }}</td>
+                        @if($canViewUnitCost ?? true)
+                            <td class="px-4 text-right">TZS {{ number_format($row['unit_cost']) }}</td>
+                        @endif
                         <td class="px-4 text-right">TZS {{ number_format($row['selling_price']) }}</td>
-                        <td class="px-4 text-right font-medium {{ $row['unit_profit'] >= 0 ? 'text-emerald-700' : 'text-red-600' }}">TZS {{ number_format($row['unit_profit']) }}</td>
+                        @if($canViewUnitCost ?? true)
+                            <td class="px-4 text-right font-medium {{ $row['unit_profit'] >= 0 ? 'text-emerald-700' : 'text-red-600' }}">TZS {{ number_format($row['unit_profit']) }}</td>
+                        @endif
                         <td class="px-4 text-right">TZS {{ number_format($row['stock_value']) }}</td>
-                        <td class="px-4 text-right font-semibold {{ $row['potential_profit'] >= 0 ? 'text-emerald-700' : 'text-red-600' }}">TZS {{ number_format($row['potential_profit']) }}</td>
-                        <td class="px-4 text-right">{{ number_format($row['margin'], 1) }}%</td>
+                        @if($canViewUnitCost ?? true)
+                            <td class="px-4 text-right font-semibold {{ $row['potential_profit'] >= 0 ? 'text-emerald-700' : 'text-red-600' }}">TZS {{ number_format($row['potential_profit']) }}</td>
+                            <td class="px-4 text-right">{{ number_format($row['margin'], 1) }}%</td>
+                        @endif
                     </tr>
                 @empty
-                    <tr><td colspan="{{ ($showBranch ?? false) ? 9 : 8 }}" class="py-8 text-center text-gray-400">No product stock yet</td></tr>
+                    <tr><td colspan="{{ ($showBranch ?? false) ? (($canViewUnitCost ?? true) ? 9 : 5) : (($canViewUnitCost ?? true) ? 8 : 4) }}" class="py-8 text-center text-gray-400">No product stock yet</td></tr>
                 @endforelse
             </tbody>
             @if(count($rows))
@@ -154,12 +166,16 @@
                     <tr>
                         <td colspan="{{ ($showBranch ?? false) ? 2 : 1 }}" class="py-3 px-4 text-right">Total</td>
                         <td class="px-4 text-right">{{ number_format($stockSummary['units']) }}</td>
-                        <td class="px-4 text-right">TZS {{ number_format($stockSummary['stock_cost']) }}</td>
+                        @if($canViewUnitCost ?? true)
+                            <td class="px-4 text-right">TZS {{ number_format($stockSummary['stock_cost']) }}</td>
+                        @endif
                         <td class="px-4 text-right">TZS {{ number_format($stockSummary['stock_value']) }}</td>
                         <td class="px-4 text-right">—</td>
                         <td class="px-4 text-right">TZS {{ number_format($stockSummary['stock_value']) }}</td>
-                        <td class="px-4 text-right text-emerald-700">TZS {{ number_format($stockSummary['potential_profit']) }}</td>
-                        <td class="px-4 text-right">{{ number_format($stockSummary['margin'], 1) }}%</td>
+                        @if($canViewUnitCost ?? true)
+                            <td class="px-4 text-right text-emerald-700">TZS {{ number_format($stockSummary['potential_profit']) }}</td>
+                            <td class="px-4 text-right">{{ number_format($stockSummary['margin'], 1) }}%</td>
+                        @endif
                     </tr>
                 </tfoot>
             @endif

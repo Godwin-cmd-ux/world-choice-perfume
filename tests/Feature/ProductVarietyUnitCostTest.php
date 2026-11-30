@@ -8,11 +8,11 @@ use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
- * Every bottling volume of a product keeps its own unit cost.
+ * Unit costs are confidential product data.
  *
- * The product-level (branch_stock) cost is a leftover of the old single-cost
- * model and must never stand in for a volume's cost, or entering 50ml's cost
- * would make 100ml report the same money.
+ * They used to be shown per volume on the Product Stock page. That page now
+ * manages quantities only and is read by every branch, so no cost value may
+ * reach it — not as a column, not as a data- attribute. Prices still do.
  */
 class ProductVarietyUnitCostTest extends TestCase
 {
@@ -22,7 +22,7 @@ class ProductVarietyUnitCostTest extends TestCase
         SupabaseService::clearCache();
     }
 
-    public function test_the_stock_page_shows_each_volume_with_its_own_unit_cost(): void
+    public function test_the_stock_page_never_shows_unit_cost_to_a_branch_manager(): void
     {
         $this->fakeSupabase([
             ['id' => 30, 'product_id' => 1, 'volume' => 50, 'variant' => 'box_logo_yellow', 'quantity' => 10, 'selling_price' => 22000, 'buying_cost' => 5000],
@@ -35,9 +35,15 @@ class ProductVarietyUnitCostTest extends TestCase
         $response->assertOk();
         $html = $response->getContent();
 
-        $this->assertStringContainsString('TZS 5,000', $html, 'The 50ml volume shows its own cost.');
-        $this->assertStringContainsString('TZS 8,000', $html, 'The 100ml volume shows its own cost.');
-        $this->assertStringNotContainsString('TZS 15,500', $html, 'The product-level cost must not leak onto a volume.');
+        $this->assertStringNotContainsString('Unit Cost', $html);
+        $this->assertStringNotContainsString('data-cost', $html);
+        $this->assertStringNotContainsString('TZS 5,000', $html, 'A volume cost must not reach this page.');
+        $this->assertStringNotContainsString('TZS 8,000', $html);
+        $this->assertStringNotContainsString('TZS 15,500', $html, 'The product-level cost must not leak either.');
+
+        // Selling prices remain part of the branch's stock view.
+        $this->assertStringContainsString('TZS 22,000', $html);
+        $this->assertStringContainsString('TZS 55,000', $html);
     }
 
     public function test_a_volume_without_a_cost_does_not_borrow_the_product_level_cost(): void
@@ -54,7 +60,7 @@ class ProductVarietyUnitCostTest extends TestCase
         $this->assertStringNotContainsString('TZS 15,500', $response->getContent());
     }
 
-    public function test_saving_one_volume_unit_cost_never_touches_another_volume(): void
+    public function test_saving_a_volume_quantity_never_touches_another_volume_or_its_cost(): void
     {
         $captured = $this->fakeSupabase([
             ['id' => 30, 'product_id' => 1, 'volume' => 50, 'variant' => 'box_logo_yellow', 'quantity' => 10, 'selling_price' => 22000, 'buying_cost' => 5000],
@@ -63,9 +69,10 @@ class ProductVarietyUnitCostTest extends TestCase
         $this->actingAsStockManager();
 
         $response = $this->patch('/stock-manager/product-stock/varieties/30', [
-            'quantity' => 10,
+            'quantity' => 8,
+            // Posted by an older client; the server must ignore it.
             'unit_cost' => 6000,
-            'selling_price' => 22000,
+            'selling_price' => 1,
         ]);
 
         $response->assertRedirect(route('stock-manager.product-stock'));
@@ -76,7 +83,9 @@ class ProductVarietyUnitCostTest extends TestCase
         ));
         $this->assertCount(1, $varietyPatches, 'Only the edited volume is written.');
         $this->assertStringContainsString('id=eq.30', $varietyPatches[0]['url']);
-        $this->assertSame(6000, $varietyPatches[0]['body']['buying_cost'] ?? null);
+        $this->assertSame(8, $varietyPatches[0]['body']['quantity'] ?? null);
+        $this->assertSame(5000, $varietyPatches[0]['body']['buying_cost'] ?? null, 'The cost is unchanged.');
+        $this->assertSame(22000, $varietyPatches[0]['body']['selling_price'] ?? null, 'The price is unchanged.');
     }
 
     private function fakeSupabase(array $varietyRows): object
