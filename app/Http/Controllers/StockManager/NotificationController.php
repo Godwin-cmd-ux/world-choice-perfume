@@ -4,10 +4,8 @@ namespace App\Http\Controllers\StockManager;
 
 use App\Http\Controllers\Controller;
 use App\Services\StockManagerScope;
-use App\Services\ProductCostService;
 use App\Services\StockNotificationService;
 use App\Services\SupabaseService;
-use App\Services\UnitCostNotificationService;
 use Illuminate\Http\Request;
 
 /**
@@ -33,10 +31,6 @@ class NotificationController extends Controller
         // A low-stock row should be on the page as soon as it is opened, just
         // as it is on the Super Admin notification page.
         (new StockNotificationService($this->supabase))->sync();
-        // HQ's unit-cost deadlines surface in the same history feed.
-        if (ProductCostService::canManageUnitCosts()) {
-            (new UnitCostNotificationService($this->supabase))->sync();
-        }
 
         $scope = new StockManagerScope($this->supabase);
         $notifications = $this->supabase->query('admin_notifications', $this->scopedParams([
@@ -91,14 +85,8 @@ class NotificationController extends Controller
     {
         $branchId = (new StockManagerScope($this->supabase))->activeBranchId();
 
-        // A branch manager keeps the stock-only feed; HQ's screen also carries
-        // the unit-cost deadline alerts.
-        $type = ProductCostService::canManageUnitCosts()
-            ? 'in.(' . StockNotificationService::TYPE . ',' . UnitCostNotificationService::TYPE . ')'
-            : 'eq.' . StockNotificationService::TYPE;
-
         return array_merge([
-            'type' => $type,
+            'type' => 'eq.' . StockNotificationService::TYPE,
             'branch_id' => 'eq.' . $branchId,
         ], $params);
     }

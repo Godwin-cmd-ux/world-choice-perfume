@@ -4,8 +4,6 @@ namespace App\Http\Controllers\Api\StockManager;
 
 use App\Services\AuditService;
 use App\Services\ProductCostService;
-use App\Services\UnitCostNotificationService;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 /**
@@ -22,12 +20,9 @@ class SmUnitCostController extends SmBaseController
     {
         $this->assertAccess($request);
 
-        // Post alerts whose server-side deadline has passed before listing.
-        (new UnitCostNotificationService())->sync();
-
         $costs = new ProductCostService($this->supabase);
-        $pending = $this->decorate($costs->pending(), true);
-        $assigned = $this->decorate($costs->assigned(), false);
+        $pending = $this->decorate($costs->pending());
+        $assigned = $this->decorate($costs->assigned());
 
         return response()->json([
             'pending' => $pending,
@@ -35,10 +30,7 @@ class SmUnitCostController extends SmBaseController
             'counts' => [
                 'pending' => count($pending),
                 'assigned' => count($assigned),
-                'overdue' => count(array_filter($pending, fn ($row) => $row['overdue'])),
             ],
-            'deadline_hours' => ProductCostService::NOTIFICATION_AFTER_HOURS,
-            'server_now' => now()->toIso8601String(),
             'can_manage_unit_costs' => true,
         ]);
     }
@@ -82,7 +74,7 @@ class SmUnitCostController extends SmBaseController
 
         return response()->json([
             'message' => 'Unit cost saved for '.($productRow['name'] ?? 'the product').'.',
-            'row' => $this->decorate([$costs->forProduct($product) ?? []], false)[0] ?? null,
+            'row' => $this->decorate([$costs->forProduct($product) ?? []])[0] ?? null,
         ]);
     }
 
@@ -95,17 +87,14 @@ class SmUnitCostController extends SmBaseController
     }
 
     /**
-     * Flatten the embedded product/branch and add the server-computed
-     * countdown, matching the website module.
+     * Flatten the embedded product/branch, matching the website module.
      *
      * @param  array<int, array>  $rows
      * @return array<int, array>
      */
-    private function decorate(array $rows, bool $pending): array
+    private function decorate(array $rows): array
     {
-        $now = now()->getTimestamp();
-
-        return array_values(array_map(function ($row) use ($now, $pending) {
+        return array_values(array_map(function ($row) {
             $product = is_array($row['product'] ?? null) ? $row['product'] : [];
             $branch = is_array($row['branch'] ?? null) ? $row['branch'] : [];
 
@@ -115,10 +104,6 @@ class SmUnitCostController extends SmBaseController
                 $first = $images[0];
                 $firstImage = is_array($first) ? ($first['image_url'] ?? null) : ($first->image_url ?? null);
             }
-
-            $due = $row['notification_due_at'] ?? null;
-            $dueTimestamp = $due ? Carbon::parse($due)->getTimestamp() : null;
-            $remaining = $pending && $dueTimestamp !== null ? max(0, $dueTimestamp - $now) : null;
 
             return [
                 'product_id' => (int) ($row['product_id'] ?? 0),
@@ -132,10 +117,6 @@ class SmUnitCostController extends SmBaseController
                 'unit_cost' => ($row['unit_cost'] ?? null) !== null ? (float) $row['unit_cost'] : null,
                 'unit_cost_assigned_at' => $row['unit_cost_assigned_at'] ?? null,
                 'last_updated' => $row['updated_at'] ?? null,
-                'due_at' => $due,
-                'remaining_seconds' => $remaining,
-                'overdue' => $pending && $dueTimestamp !== null && $dueTimestamp <= $now,
-                'notified' => ! empty($row['notified_at']),
             ];
         }, $rows));
     }

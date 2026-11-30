@@ -61,7 +61,7 @@ class MobileUnitCostApiTest extends TestCase
             ->assertStatus(403);
     }
 
-    public function test_hq_assigns_a_cost_and_the_deadline_is_cleared(): void
+    public function test_hq_assigns_a_cost(): void
     {
         $state = $this->fakeBackend();
 
@@ -87,8 +87,7 @@ class MobileUnitCostApiTest extends TestCase
         $this->assertNotNull($assigned, 'No unit_cost was written.');
         $this->assertSame(15000.0, (float) $assigned['unit_cost']);
         $this->assertNotNull($assigned['unit_cost_assigned_at']);
-        $this->assertArrayHasKey('notification_due_at', $assigned);
-        $this->assertNull($assigned['notification_due_at']);
+        $this->assertArrayNotHasKey('notification_due_at', $assigned);
     }
 
     public function test_stock_edit_is_quantity_only_and_ignores_a_posted_price(): void
@@ -121,8 +120,6 @@ class MobileUnitCostApiTest extends TestCase
 
     private function fakeBackend(): object
     {
-        $due = now()->addHours(12)->toIso8601String();
-
         $state = (object) [
             'users' => [
                 ['id' => 700, 'name' => 'HQ Manager', 'role' => 'stock_manager', 'status' => 'active', 'branch_id' => 10],
@@ -143,8 +140,6 @@ class MobileUnitCostApiTest extends TestCase
                     'unit_cost' => null,
                     'selling_price' => 25000,
                     'unit_cost_assigned_at' => null,
-                    'notification_due_at' => $due,
-                    'notified_at' => null,
                     'created_at' => now()->subHours(3)->toIso8601String(),
                     'updated_at' => now()->toIso8601String(),
                     'branch' => ['id' => 8, 'name' => 'Dodoma branch'],
@@ -156,8 +151,6 @@ class MobileUnitCostApiTest extends TestCase
                     'unit_cost' => 12000,
                     'selling_price' => 30000,
                     'unit_cost_assigned_at' => now()->subDay()->toIso8601String(),
-                    'notification_due_at' => null,
-                    'notified_at' => null,
                     'created_at' => now()->subDays(2)->toIso8601String(),
                     'updated_at' => now()->subDay()->toIso8601String(),
                     'branch' => ['id' => 10, 'name' => 'Headquaters-Mikocheni'],

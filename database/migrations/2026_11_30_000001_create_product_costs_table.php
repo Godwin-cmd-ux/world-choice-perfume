@@ -38,9 +38,6 @@ return new class extends Migration
                 $table->foreignId('registered_branch_id')->nullable()->constrained('branches')->nullOnDelete();
                 $table->timestamp('unit_cost_assigned_at')->nullable();
                 $table->unsignedBigInteger('unit_cost_assigned_by')->nullable();
-                // Server-side deadline for the pending-cost notification.
-                $table->timestamp('notification_due_at')->nullable();
-                $table->timestamp('notified_at')->nullable();
                 $table->timestamps();
 
                 $table->index('unit_cost_assigned_at');
@@ -106,8 +103,6 @@ return new class extends Migration
                     'registered_branch_id' => $stock->branch_id ?? null,
                     'unit_cost_assigned_at' => $now,
                     'unit_cost_assigned_by' => null,
-                    'notification_due_at' => null,
-                    'notified_at' => null,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);

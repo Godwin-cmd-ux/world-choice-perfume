@@ -4,16 +4,11 @@
 @section('header-subtitle', 'HQ Mikocheni · confidential product cost register')
 
 @section('content')
-<div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
         <p class="text-sm font-medium text-gray-500">Pending Unit Costs</p>
         <p class="text-2xl font-bold text-gray-800 mt-1">{{ number_format(count($pending)) }}</p>
         <p class="text-xs text-gray-400 mt-1">Products registered without a cost</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-        <p class="text-sm font-medium text-gray-500">Deadline Passed</p>
-        <p class="text-2xl font-bold {{ $overdueCount > 0 ? 'text-red-600' : 'text-gray-800' }} mt-1">{{ number_format($overdueCount) }}</p>
-        <p class="text-xs text-gray-400 mt-1">HQ notified after {{ $deadlineHours }} hours</p>
     </div>
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
         <p class="text-sm font-medium text-gray-500">Assigned Unit Costs</p>
@@ -41,7 +36,6 @@
                     <th class="text-left px-4">Registered</th>
                     <th class="text-right px-4">Selling Price</th>
                     <th class="text-left px-4">Unit Cost</th>
-                    <th class="text-left px-4">Notify in</th>
                     <th class="text-right px-4">Action</th>
                 </tr>
             </thead>
@@ -63,14 +57,6 @@
                         <td class="px-4">
                             <span class="px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">Not assigned</span>
                         </td>
-                        <td class="px-4">
-                            <span class="text-xs font-medium {{ $row['overdue'] ? 'text-red-600' : 'text-gray-600' }}"
-                                  data-countdown
-                                  data-due="{{ $row['due_at'] ?? '' }}"
-                                  data-remaining="{{ $row['remaining_seconds'] ?? '' }}">
-                                {{ $row['overdue'] ? 'Deadline passed — HQ notified' : ($row['remaining_seconds'] !== null ? gmdate('H:i:s', $row['remaining_seconds']) : '—') }}
-                            </span>
-                        </td>
                         <td class="px-4 text-right">
                             <button type="button"
                                 class="assign-cost-btn inline-flex items-center gap-1 text-white px-3 py-1.5 rounded text-xs font-medium hover:opacity-90"
@@ -83,7 +69,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" class="py-10 text-center text-gray-400">No products are waiting for a unit cost.</td></tr>
+                    <tr><td colspan="8" class="py-10 text-center text-gray-400">No products are waiting for a unit cost.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -213,27 +199,6 @@
             button.addEventListener('click', function () { modal.classList.add('hidden'); });
         });
 
-        // Countdown is display only. Whether a notification is due is decided
-        // by the server against notification_due_at; this merely ticks it down.
-        function tick() {
-            document.querySelectorAll('[data-countdown]').forEach(function (el) {
-                var due = el.dataset.due;
-                if (!due) return;
-                var seconds = Math.floor((new Date(due).getTime() - Date.now()) / 1000);
-                if (seconds <= 0) {
-                    el.textContent = 'Deadline passed — HQ notified';
-                    el.classList.add('text-red-600');
-                    return;
-                }
-                var days = Math.floor(seconds / 86400);
-                var hours = Math.floor((seconds % 86400) / 3600);
-                var minutes = Math.floor((seconds % 3600) / 60);
-                var secs = seconds % 60;
-                el.textContent = (days > 0 ? days + 'd ' : '') + hours + 'h ' + minutes + 'm ' + secs + 's';
-            });
-        }
-        tick();
-        setInterval(tick, 1000);
     })();
 </script>
 @endpush

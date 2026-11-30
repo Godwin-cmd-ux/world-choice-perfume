@@ -143,8 +143,6 @@ class UnitCostModuleTest extends TestCase
             'selling_price' => 12000,
             'registered_branch_id' => 8,
             'unit_cost_assigned_at' => null,
-            'notification_due_at' => now()->addDay()->toIso8601String(),
-            'notified_at' => null,
             'created_at' => now()->subHours(4)->toIso8601String(),
             'updated_at' => now()->subHours(4)->toIso8601String(),
             'product' => ['id' => 99, 'name' => 'Ocean Blue', 'brand' => 'Reef', 'category' => 'Brand Perfume', 'images' => []],
@@ -195,8 +193,7 @@ class UnitCostModuleTest extends TestCase
         $patch = $captured->productCostPatches[0] ?? [];
         $this->assertEquals(4500, $patch['unit_cost'] ?? null);
         $this->assertNotNull($patch['unit_cost_assigned_at'] ?? null);
-        $this->assertArrayHasKey('notification_due_at', $patch);
-        $this->assertNull($patch['notification_due_at']);
+        $this->assertArrayNotHasKey('notification_due_at', $patch);
     }
 
     public function test_a_branch_registered_product_enters_the_pending_queue_without_a_cost(): void
@@ -217,7 +214,7 @@ class UnitCostModuleTest extends TestCase
         $this->assertEquals(12000, $insert['selling_price'] ?? null);
         $this->assertNull($insert['unit_cost'] ?? null);
         $this->assertNull($insert['unit_cost_assigned_at'] ?? null);
-        $this->assertNotNull($insert['notification_due_at'] ?? null);
+        $this->assertArrayNotHasKey('notification_due_at', $insert);
         $this->assertSame(8, (int) ($insert['registered_branch_id'] ?? 0));
     }
 
@@ -236,7 +233,7 @@ class UnitCostModuleTest extends TestCase
         $insert = $captured->productCostPosts[0] ?? [];
         $this->assertEquals(5000, $insert['unit_cost'] ?? null);
         $this->assertNotNull($insert['unit_cost_assigned_at'] ?? null);
-        $this->assertNull($insert['notification_due_at'] ?? null);
+        $this->assertArrayNotHasKey('notification_due_at', $insert);
     }
 
     public function test_product_stock_hides_unit_cost_from_a_branch_manager(): void

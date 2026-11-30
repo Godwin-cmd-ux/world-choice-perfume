@@ -17,9 +17,6 @@ use Illuminate\Contracts\Auth\Authenticatable;
  */
 class ProductCostService
 {
-    /** Hours a registered product may wait before HQ is notified. */
-    public const NOTIFICATION_AFTER_HOURS = 48;
-
     private SupabaseService $supabase;
 
     public function __construct(?SupabaseService $supabase = null)
@@ -123,7 +120,7 @@ class ProductCostService
      *
      * Only an authorized user's unit cost is stored; a branch manager's value
      * is ignored even if it is posted, and the product enters the pending
-     * queue with a server-side deadline.
+     * queue until HQ assigns a cost.
      */
     public function registerProduct(
         int $productId,
@@ -142,7 +139,6 @@ class ProductCostService
             'registered_branch_id' => $registeredBranchId ?: null,
             'unit_cost_assigned_at' => $cost !== null ? $now : null,
             'unit_cost_assigned_by' => $cost !== null ? (int) $assignedBy : null,
-            'notification_due_at' => $cost === null ? $now->copy()->addHours(self::NOTIFICATION_AFTER_HOURS) : null,
         ]);
     }
 
@@ -155,7 +151,6 @@ class ProductCostService
             $update['registered_branch_id'] = $registeredBranchId ?: null;
             $update['unit_cost'] = null;
             $update['unit_cost_assigned_at'] = null;
-            $update['notification_due_at'] = now()->addHours(self::NOTIFICATION_AFTER_HOURS);
         }
 
         return $this->upsert($productId, $update);
@@ -170,7 +165,6 @@ class ProductCostService
             'unit_cost' => $this->cleanMoney($unitCost) ?? 0,
             'unit_cost_assigned_at' => $now,
             'unit_cost_assigned_by' => (int) $assignedBy,
-            'notification_due_at' => null,
         ]);
     }
 

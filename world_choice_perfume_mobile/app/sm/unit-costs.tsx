@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthField, Banner } from '../../components/authkit';
 import {
@@ -31,10 +31,10 @@ import { smMenu } from '../../components/smsidebar';
  * Stock Administration → Unit Costs, for HQ Mikocheni.
  *
  * The mobile twin of the website's Unit Costs module: products waiting for a
- * confidential unit cost, the server-side deadline countdown, and the list of
- * products whose cost has been assigned. Only the HQ manager (and the Super
- * Admin on the website) can open it; the API answers 403 for every other
- * branch, and the sidebar link is hidden from them.
+ * confidential unit cost and the list of products whose cost has been
+ * assigned. Only the HQ manager (and the Super Admin on the website) can open
+ * it; the API answers 403 for every other branch, and the sidebar link is
+ * hidden from them.
  */
 export default function SmUnitCosts() {
   // The scope call is open to every stock manager; the Unit Costs data itself
@@ -79,40 +79,9 @@ function UnitCostsBody() {
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  // The server sends the deadline as `remaining_seconds`; tick locally so the
-  // countdown moves without polling.
-  const [now, setNow] = useState(Date.now());
-  const loadedAt = useRef(Date.now());
-  useEffect(() => {
-    loadedAt.current = Date.now();
-    setNow(Date.now());
-  }, [data?.server_now]);
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-
   const pending = data?.pending ?? [];
   const assigned = data?.assigned ?? [];
   const counts = data?.counts;
-
-  const remainingFor = (row: SmUnitCostRow): number | null => {
-    if (row.remaining_seconds == null) return null;
-    const elapsed = Math.max(0, (now - loadedAt.current) / 1000);
-    return Math.max(0, row.remaining_seconds - elapsed);
-  };
-
-  const countdown = (row: SmUnitCostRow): string => {
-    if (row.overdue) return 'Overdue — HQ notified';
-    const remaining = remainingFor(row);
-    if (remaining == null) return 'No deadline';
-    const days = Math.floor(remaining / 86400);
-    const hours = Math.floor((remaining % 86400) / 3600);
-    const minutes = Math.floor((remaining % 3600) / 60);
-    if (days > 0) return `${days}d ${hours}h left`;
-    if (hours > 0) return `${hours}h ${minutes}m left`;
-    return `${minutes}m left`;
-  };
 
   const openEditor = (row: SmUnitCostRow) => {
     setEditing(row);
@@ -162,25 +131,13 @@ function UnitCostsBody() {
       {error ? <Banner kind="error" message={error} actionLabel="Retry" onAction={reload} /> : null}
 
       <Text style={styles.intro}>
-        Confidential. A product registered without a unit cost waits here; HQ is notified once the
-        countdown ends. Branch screens never see these values.
+        Confidential. A product registered without a unit cost waits here until HQ assigns one.
+        Branch screens never see these values.
       </Text>
 
       <StatGrid>
-        <StatTile label="Pending" value={counts?.pending ?? 0} hint="Waiting for a cost" />
-        <StatTile
-          label="Overdue"
-          value={counts?.overdue ?? 0}
-          hint="Deadline passed"
-          tone={counts?.overdue ? 'danger' : 'success'}
-        />
-        <StatTile label="Assigned" value={counts?.assigned ?? 0} hint="Costs on record" tone="info" />
-        <StatTile
-          label="Deadline"
-          value={`${data?.deadline_hours ?? 48}h`}
-          hint="Server-timed"
-          tone="warning"
-        />
+        <StatTile label="Pending" value={counts?.pending ?? 0} hint="Waiting for a cost" tone="warning" />
+        <StatTile label="Assigned" value={counts?.assigned ?? 0} hint="Costs on record" tone="success" />
       </StatGrid>
 
       <ChipRow>
@@ -209,18 +166,14 @@ function UnitCostsBody() {
             key={`${tab}-${row.product_id}`}
             title={row.product_name}
             subtitle={[row.product_brand, row.product_category].filter(Boolean).join(' · ')}
-            badge={
-              tab === 'pending'
-                ? row.overdue
-                  ? 'Overdue'
-                  : 'Pending'
-                : formatMoney(row.unit_cost)
-            }
-            badgeTone={tab === 'pending' ? (row.overdue ? 'danger' : 'warning') : 'success'}
+            badge={tab === 'pending' ? 'Pending' : formatMoney(row.unit_cost)}
+            badgeTone={tab === 'pending' ? 'warning' : 'success'}
             lines={[
               `Selling price: ${row.selling_price != null ? formatMoney(row.selling_price) : 'Not set'}`,
               tab === 'pending'
-                ? `${countdown(row)}${row.branch_name ? ` · from ${row.branch_name}` : ''}`
+                ? row.branch_name
+                  ? `Awaiting unit cost · from ${row.branch_name}`
+                  : 'Awaiting unit cost'
                 : `Unit cost assigned${row.unit_cost_assigned_at ? ` ${formatDate(row.unit_cost_assigned_at)}` : ''}`,
               row.registered_at ? `Registered ${formatDate(row.registered_at)}` : null,
             ]}
@@ -284,7 +237,7 @@ function UnitCostsBody() {
               error={fieldErrors.selling_price}
             />
             <Text style={styles.hint}>
-              Saving the cost moves the product from Pending to Assigned and stops its deadline.
+              Saving the cost moves the product from Pending to Assigned.
             </Text>
 
             <GoldButton

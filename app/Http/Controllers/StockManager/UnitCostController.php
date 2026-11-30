@@ -5,8 +5,6 @@ namespace App\Http\Controllers\StockManager;
 use App\Http\Controllers\Controller;
 use App\Services\AuditService;
 use App\Services\ProductCostService;
-use App\Services\UnitCostNotificationService;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 /**
@@ -27,17 +25,12 @@ class UnitCostController extends Controller
 
     public function index()
     {
-        // Post any alert whose server-side deadline has passed before listing.
-        (new UnitCostNotificationService())->sync();
-
-        $pending = $this->decorate($this->costs->pending(), true);
-        $assigned = $this->decorate($this->costs->assigned(), false);
+        $pending = $this->decorate($this->costs->pending());
+        $assigned = $this->decorate($this->costs->assigned());
 
         return view('stock-manager.unit-costs.index', [
             'pending' => $pending,
             'assigned' => $assigned,
-            'overdueCount' => count(array_filter($pending, fn ($row) => $row['overdue'])),
-            'deadlineHours' => ProductCostService::NOTIFICATION_AFTER_HOURS,
         ]);
     }
 
@@ -79,17 +72,15 @@ class UnitCostController extends Controller
     }
 
     /**
-     * Flatten the embedded product/branch, add a server-computed countdown and
-     * the first image. The raw payload never leaves this module.
+     * Flatten the embedded product/branch and attach the first image. The raw
+     * payload never leaves this module.
      *
      * @param  array<int, array>  $rows
      * @return array<int, array>
      */
-    private function decorate(array $rows, bool $pending): array
+    private function decorate(array $rows): array
     {
-        $now = now()->getTimestamp();
-
-        return array_map(function ($row) use ($now, $pending) {
+        return array_map(function ($row) {
             $product = is_array($row['product'] ?? null) ? $row['product'] : [];
             $branch = is_array($row['branch'] ?? null) ? $row['branch'] : [];
 
@@ -99,10 +90,6 @@ class UnitCostController extends Controller
                 $first = $images[0];
                 $firstImage = is_array($first) ? ($first['image_url'] ?? null) : ($first->image_url ?? null);
             }
-
-            $due = $row['notification_due_at'] ?? null;
-            $dueTimestamp = $due ? Carbon::parse($due)->getTimestamp() : null;
-            $remaining = $pending && $dueTimestamp !== null ? max(0, $dueTimestamp - $now) : null;
 
             return [
                 'product_id' => (int) ($row['product_id'] ?? 0),
@@ -115,11 +102,6 @@ class UnitCostController extends Controller
                 'unit_cost' => $row['unit_cost'] !== null ? (float) $row['unit_cost'] : null,
                 'unit_cost_assigned_at' => $row['unit_cost_assigned_at'] ?? null,
                 'last_updated' => $row['updated_at'] ?? null,
-                'due_at' => $due,
-                'due_timestamp' => $dueTimestamp,
-                'remaining_seconds' => $remaining,
-                'overdue' => $pending && $dueTimestamp !== null && $dueTimestamp <= $now,
-                'notified' => !empty($row['notified_at']),
             ];
         }, $rows);
     }

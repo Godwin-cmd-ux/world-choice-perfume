@@ -877,18 +877,12 @@ export interface SmUnitCostRow {
   unit_cost?: number | null;
   unit_cost_assigned_at?: string | null;
   last_updated?: string | null;
-  due_at?: string | null;
-  remaining_seconds?: number | null;
-  overdue?: boolean;
-  notified?: boolean;
 }
 
 export interface SmUnitCostsPayload {
   pending: SmUnitCostRow[];
   assigned: SmUnitCostRow[];
-  counts: { pending: number; assigned: number; overdue: number };
-  deadline_hours: number;
-  server_now: string;
+  counts: { pending: number; assigned: number };
   can_manage_unit_costs: boolean;
 }
 
