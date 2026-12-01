@@ -184,10 +184,10 @@
         render();
     }
 
-    function onSelect(id, selectEl) {
+    function setItem(id, key) {
         const row = state.rows.find(r => r.id === id);
         if (row) {
-            row.key = selectEl.value;
+            row.key = key;
             // Oil fragrance products are bottled in several volumes/varieties —
             // reset the picked variety when the product changes.
             row.volume = '';
@@ -195,6 +195,195 @@
             render();
         }
     }
+
+    // ---- Searchable item picker -----------------------------------------
+    // The item list can be long, so instead of a plain <select> each row gets
+    // a text input that filters the options as the user types.
+    const pickerDropdown = document.createElement('div');
+    pickerDropdown.className = 'fixed z-50 hidden bg-white border border-gray-300 rounded-lg shadow-xl overflow-y-auto';
+    document.body.appendChild(pickerDropdown);
+
+    let activePicker = null; // { input, rowId, matches, highlighted }
+
+    function closeItemPicker() {
+        pickerDropdown.classList.add('hidden');
+        pickerDropdown.innerHTML = '';
+        activePicker = null;
+    }
+
+    function positionPicker(input) {
+        const rect = input.getBoundingClientRect();
+        const width = Math.max(rect.width, 280);
+        let left = rect.left;
+        if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
+        pickerDropdown.style.left = left + 'px';
+        pickerDropdown.style.width = width + 'px';
+
+        // Flip above the field when there is little room below it.
+        const spaceBelow = window.innerHeight - rect.bottom - 8;
+        if (spaceBelow < 180 && rect.top > spaceBelow) {
+            const height = Math.min(288, Math.max(120, rect.top - 12));
+            pickerDropdown.style.maxHeight = height + 'px';
+            pickerDropdown.style.top = Math.max(8, rect.top - height - 4) + 'px';
+        } else {
+            pickerDropdown.style.maxHeight = '18rem';
+            pickerDropdown.style.top = (rect.bottom + 4) + 'px';
+        }
+    }
+
+    function normalizeText(value) {
+        return String(value ?? '').toLowerCase();
+    }
+
+    function filterOptions(term) {
+        const words = normalizeText(term).trim().split(/\s+/).filter(Boolean);
+        if (!words.length) return OPTIONS;
+        return OPTIONS.filter(o => {
+            const hay = normalizeText([o.label, o.category, o.product_id, o.volume, o.type, o.color].join(' '));
+            return words.every(w => hay.includes(w));
+        });
+    }
+
+    function renderPickerList(term, highlight) {
+        if (!activePicker) return;
+        const matches = filterOptions(term).slice(0, 100);
+        activePicker.matches = matches;
+        activePicker.highlighted = matches.length ? Math.min(Math.max(highlight || 0, 0), matches.length - 1) : 0;
+
+        pickerDropdown.innerHTML = '';
+
+        if (!matches.length) {
+            const empty = document.createElement('div');
+            empty.className = 'px-3 py-3 text-sm text-gray-400';
+            empty.textContent = 'No matching item';
+            pickerDropdown.appendChild(empty);
+            return;
+        }
+
+        matches.forEach((o, i) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-3 hover:bg-emerald-50'
+                + (i === activePicker.highlighted ? ' bg-emerald-50' : '');
+
+            const label = document.createElement('span');
+            label.className = 'truncate';
+            label.textContent = o.label;
+            btn.appendChild(label);
+
+            const avail = document.createElement('span');
+            avail.className = 'shrink-0 text-xs ' + (o.available > 0 ? 'text-gray-500' : 'text-red-500');
+            avail.textContent = o.available + ' avail';
+            btn.appendChild(avail);
+
+            btn.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                chooseItem(o.key);
+            });
+            pickerDropdown.appendChild(btn);
+        });
+
+        const current = pickerDropdown.children[activePicker.highlighted];
+        if (current) current.scrollIntoView({ block: 'nearest' });
+    }
+
+    function openItemPicker(input, rowId, term, preferredKey) {
+        // Re-opening the field shows the full list again; typing filters it.
+        activePicker = { input, rowId, matches: [], highlighted: 0 };
+        positionPicker(input);
+        pickerDropdown.classList.remove('hidden');
+        renderPickerList(term, 0);
+        // Start the keyboard highlight on the item already selected, so
+        // pressing Enter does not swap the row to a different product.
+        if (preferredKey) {
+            const idx = activePicker.matches.findIndex(o => String(o.key) === String(preferredKey));
+            if (idx > 0) renderPickerList(term, idx);
+        }
+    }
+
+    function chooseItem(key) {
+        if (!activePicker) return;
+        const rowId = activePicker.rowId;
+        closeItemPicker();
+        setItem(rowId, key);
+    }
+
+    function buildItemPicker(row, index, opt) {
+        const wrap = document.createElement('div');
+        wrap.className = 'relative';
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.placeholder = 'Type to search item…';
+        input.value = opt ? opt.label : '';
+        input.className = 'w-full border border-gray-300 rounded-lg text-sm px-2 py-2 pr-7 bg-white focus:ring-2 focus:ring-emerald-500';
+
+        const icon = document.createElement('i');
+        icon.className = 'fas fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none';
+
+        input.addEventListener('focus', () => openItemPicker(input, row.id, '', row.key));
+        input.addEventListener('click', () => {
+            if (!activePicker || activePicker.input !== input) openItemPicker(input, row.id, '', row.key);
+        });
+        input.addEventListener('input', () => {
+            if (!activePicker || activePicker.input !== input) {
+                openItemPicker(input, row.id, input.value);
+            } else {
+                positionPicker(input);
+                renderPickerList(input.value, 0);
+            }
+        });
+        input.addEventListener('keydown', (e) => {
+            if (!activePicker || activePicker.input !== input) {
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    openItemPicker(input, row.id, '', row.key);
+                }
+                return;
+            }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const total = activePicker.matches.length;
+                if (!total) return;
+                let next = activePicker.highlighted + (e.key === 'ArrowDown' ? 1 : -1);
+                if (next < 0) next = total - 1;
+                if (next >= total) next = 0;
+                renderPickerList(input.value, next);
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (activePicker.matches.length) chooseItem(activePicker.matches[activePicker.highlighted].key);
+            } else if (e.key === 'Escape') {
+                closeItemPicker();
+                input.blur();
+            }
+        });
+        // If the user typed text without picking anything, put the selected
+        // item's name back so the row does not look changed.
+        input.addEventListener('blur', () => {
+            setTimeout(() => {
+                const selected = optionBy(row.key);
+                input.value = selected ? selected.label : '';
+            }, 150);
+        });
+
+        wrap.appendChild(input);
+        wrap.appendChild(icon);
+        return wrap;
+    }
+
+    document.addEventListener('mousedown', (e) => {
+        if (!activePicker) return;
+        if (e.target === activePicker.input || pickerDropdown.contains(e.target)) return;
+        closeItemPicker();
+    });
+    // The dropdown is positioned against the viewport, so keep it aligned
+    // while the page (or the table) scrolls.
+    window.addEventListener('scroll', () => {
+        if (activePicker) positionPicker(activePicker.input);
+    }, true);
+    window.addEventListener('resize', () => closeItemPicker());
 
     function onVarietyVolume(id, selectEl) {
         const row = state.rows.find(r => r.id === id);
@@ -282,22 +471,8 @@
             tr.className = 'border-t align-top';
 
             const tdSelect = document.createElement('td');
-            tdSelect.className = 'py-3 px-4';
-            const sel = document.createElement('select');
-            sel.className = 'w-full border border-gray-300 rounded-lg text-sm px-2 py-2 bg-white focus:ring-2 focus:ring-emerald-500';
-            sel.addEventListener('change', () => onSelect(row.id, sel));
-            const blank = document.createElement('option');
-            blank.value = '';
-            blank.textContent = 'Select item…';
-            sel.appendChild(blank);
-            OPTIONS.forEach(o => {
-                const op = document.createElement('option');
-                op.value = o.key;
-                op.textContent = o.label;
-                if (String(o.key) === String(row.key)) op.selected = true;
-                sel.appendChild(op);
-            });
-            tdSelect.appendChild(sel);
+            tdSelect.className = 'py-3 px-4 min-w-[16rem]';
+            tdSelect.appendChild(buildItemPicker(row, index, opt));
             // Hidden fields the controller resolves by type.
             if (opt) {
                 (FIELD_NAMES[TYPE] || []).forEach(field => {
