@@ -1,0 +1,144 @@
+name: Upload release artifact
+
+# Delivers a finished APK to the Laravel release service.
+#
+# Laravel inspects the binary it receives — package id, versionCode, size,
+# signing certificate when one is pinned — then stores it outside the web root
+# and records it against the version as *pending*. This workflow holds only the
+# GitHub machine token, which cannot publish anything.
+
+on:
+  workflow_run:
+    workflows: ['Build APK']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Official version the artifact belongs to'
+        required: true
+        type: string
+      build_number:
+        description: 'Android versionCode of the artifact'
+        required: true
+        type: string
+      channel:
+        description: 'Release channel'
+        required: true
+        type: choice
+        default: production
+        options: [production, staging]
+      artifact_url:
+        description: 'Direct APK URL (e.g. the EAS build artifact link)'
+        required: true
+        type: string
+      release_notes:
+        description: 'Release notes'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upload:
+    name: Upload the APK to Laravel
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      # The APK is fetched either from the finished Build APK run or from a URL
+      # typed by the operator (re-uploading a known-good artifact).
+      - name: Download the APK from the build run
+        if: ${{ github.event_name == 'workflow_run' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: apk-release
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: release
+
+      - name: Download the APK from the given URL
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          ARTIFACT_URL: ${{ inputs.artifact_url }}
+        run: |
+          mkdir -p release
+          curl --fail --location --silent --show-error "$ARTIFACT_URL" --output release/app.apk
+
+      - name: Read the release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          CHANNEL: ${{ inputs.channel }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            test -f release/release-metadata.json || { echo "::error::The build run has no release-metadata.json."; exit 1; }
+            test -f release/app.apk || { echo "::error::The build run has no APK."; exit 1; }
+            node -e "
+              const fs = require('fs');
+              const meta = JSON.parse(fs.readFileSync('release/release-metadata.json', 'utf8'));
+              const out = process.env.GITHUB_OUTPUT;
+              for (const [k, v] of Object.entries(meta)) fs.appendFileSync(out, k + '=' + String(v ?? '').replace(/\n/g, ' ') + '\n');
+            "
+          else
+            node -e "
+              const fs = require('fs');
+              const out = process.env.GITHUB_OUTPUT;
+              fs.appendFileSync(out, 'version=' + (process.env.VERSION ?? '') + '\n');
+              fs.appendFileSync(out, 'build_number=' + (process.env.BUILD_NUMBER ?? '') + '\n');
+              fs.appendFileSync(out, 'channel=' + (process.env.CHANNEL ?? 'production') + '\n');
+              fs.appendFileSync(out, 'release_notes=' + (process.env.RELEASE_NOTES ?? '').replace(/\n/g, ' ') + '\n');
+            "
+          fi
+
+      - name: Verify the file is an Android package
+        run: |
+          file release/app.apk
+          SIZE=$(stat -c%s release/app.apk)
+          if [ "$SIZE" -lt 100000 ]; then
+            echo "::error::The downloaded file is only $SIZE bytes — that is not an APK."
+            exit 1
+          fi
+          sha256sum release/app.apk
+
+      - name: Hand the APK to Laravel
+        env:
+          API_BASE: ${{ vars.MOBILE_RELEASE_API_BASE }}
+          RELEASE_GITHUB_TOKEN: ${{ secrets.MOBILE_RELEASE_GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          RELEASE_NOTES: ${{ steps.meta.outputs.release_notes }}
+          RUNTIME_FINGERPRINT: ${{ steps.meta.outputs.runtime_fingerprint }}
+          GIT_SHA: ${{ steps.meta.outputs.git_commit_sha }}
+        run: |
+          if [ -z "$API_BASE" ] || [ -z "$RELEASE_GITHUB_TOKEN" ]; then
+            echo "::error::Set the MOBILE_RELEASE_API_BASE repository variable and the MOBILE_RELEASE_GITHUB_TOKEN secret."
+            exit 1
+          fi
+
+          curl --fail-with-body --silent --show-error \
+            --request POST "$API_BASE/admin/mobile-releases/upload-artifact" \
+            --header "Authorization: Bearer $RELEASE_GITHUB_TOKEN" \
+            --header "Accept: application/json" \
+            --form "apk=@release/app.apk;type=application/vnd.android.package-archive" \
+            --form "version=$VERSION" \
+            --form "build_number=$BUILD_NUMBER" \
+            --form "channel=$CHANNEL" \
+            --form "runtime_fingerprint=$RUNTIME_FINGERPRINT" \
+            --form "git_commit_sha=$GIT_SHA" \
+            --form "release_notes=$RELEASE_NOTES"
+
+      - name: Report
+        run: |
+          {
+            echo "### APK ${{ steps.meta.outputs.version }} delivered to Laravel"
+            echo ""
+            echo "Laravel inspected the package id and versionCode, computed the SHA-256 itself and stored the file outside the web root."
+            echo ""
+            echo "The release is **pending**. An administrator publishes it (or withdraws it) in the release dashboard."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -19,6 +19,6 @@
 
 return [
 
-    'url' => 'https://expo.dev/artifacts/eas/-50Cb2LWGbfUcbWWzrh7xm_SVKvK8hMQmXfPhjzTZcI.apk',
+    'url' => 'https://expo.dev/artifacts/eas/C4MTnqcmt_xGSBZWnaXxUDgfvZYiNQaDnPsdLeNeoAI.apk',
 
 ];

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScreenHeader } from '../../components/ScreenHeader';
+import { UpdateGate } from '../../components/update/UpdateGate';
 import { EmptyView, ErrorView, LoadingView, SectionHeading } from '../../components/ui';
 import { errorMessage, fetchNews, type NewsPost } from '../../lib/api';
 import { COLORS, RADIUS } from '../../lib/theme';
@@ -138,6 +139,9 @@ export default function NewsScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader title="News" subtitle="Stay Updated" />
       {body()}
+
+      {/* Authorized update screen #4 — see lib/update/routes.ts. */}
+      <UpdateGate />
     </SafeAreaView>
   );
 }

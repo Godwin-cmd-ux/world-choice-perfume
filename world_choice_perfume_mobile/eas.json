@@ -1,11 +1,17 @@
 {
   "cli": {
     "version": ">= 6.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "local"
   },
   "build": {
     "production": {
       "channel": "production",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "staging": {
+      "channel": "staging",
       "android": {
         "buildType": "apk"
       }

@@ -28,3 +28,17 @@ Thumbs.db
 /public/gcapi.dll
 /public/service.conf.lock
 /public/system.conf.lock
+
+# Mobile release APKs — stored on Laravel's private disk, never committed
+/storage/app/private/mobile-releases
+
+# Streamlit release manager: secrets and Python bytecode
+/update-manager/.streamlit/secrets.toml
+__pycache__/
+*.py[cod]
+
+# Local VPS access (host, user, SSH key path and passphrase)
+/vps.env
+
+# Local investigation notes
+traffic.txt

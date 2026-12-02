@@ -1,0 +1,137 @@
+name: Build APK
+
+# Builds a signed Android APK with the existing EAS project and signing
+# credentials, for a version the developer registered.
+#
+# The version and the Android versionCode are workflow inputs — typed by a human,
+# never derived from commits or auto-incremented. They are stamped into app.json
+# on the CI checkout only, then EAS builds and signs the APK. The finished binary
+# is attached to the workflow run with a metadata sidecar; the separate
+# "Upload release artifact" workflow delivers it to Laravel, which inspects the
+# package id, the versionCode and the checksum before storing it.
+#
+# Nothing here publishes the release. Approval happens in the dashboard.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Official version to build (e.g. 1.2.0)'
+        required: true
+        type: string
+      build_number:
+        description: 'Android versionCode — must be higher than the last APK'
+        required: true
+        type: string
+      channel:
+        description: 'Build profile / channel'
+        required: true
+        type: choice
+        default: production
+        options: [production, staging]
+      release_notes:
+        description: 'Release notes shown in the app'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build APK ${{ inputs.version }} (${{ inputs.build_number }})
+    runs-on: ubuntu-latest
+    # A production environment rule can require a reviewer before the build starts.
+    environment: ${{ inputs.channel == 'production' && 'production' || 'staging' }}
+    defaults:
+      run:
+        working-directory: world_choice_perfume_mobile
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: world_choice_perfume_mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Stamp the developer-assigned version
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: node scripts/set-build-version.js "$VERSION" "$BUILD_NUMBER"
+
+      - name: Compute the Expo native fingerprint
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          mkdir -p ../ci-output
+          npx eas-cli@latest fingerprint:generate --platform android --json > ../ci-output/fingerprint.json
+
+      - name: Build the signed APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx eas-cli@latest build \
+            --platform android \
+            --profile "${{ inputs.channel }}" \
+            --non-interactive \
+            --json > ../ci-output/build.json
+          cat ../ci-output/build.json
+
+      - name: Read the finished build
+        id: build
+        env:
+          BUILD_FILE: ../ci-output/build.json
+        run: node ../.github/scripts/eas-build-result.mjs
+
+      - name: Download the APK artifact
+        env:
+          ARTIFACT_URL: ${{ steps.build.outputs.artifact_url }}
+        run: curl --fail --location --silent --show-error "$ARTIFACT_URL" --output app.apk
+
+      - name: Write the release metadata
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          CHANNEL: ${{ inputs.channel }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          GIT_SHA: ${{ github.sha }}
+          EAS_BUILD_ID: ${{ steps.build.outputs.build_id }}
+        run: |
+          FINGERPRINT=$(node -e "const f=require('../ci-output/fingerprint.json');process.stdout.write(String(f.hash ?? f.fingerprintHash ?? ''))")
+          RUNTIME_FINGERPRINT="$FINGERPRINT" \
+          APK_PATH=app.apk \
+          node ../.github/scripts/write-apk-metadata.mjs
+
+      - name: Attach the APK and its metadata to the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-release
+          path: |
+            world_choice_perfume_mobile/app.apk
+            world_choice_perfume_mobile/release-metadata.json
+          retention-days: 14
+
+      - name: Report
+        run: |
+          {
+            echo "### APK built: ${{ inputs.version }} (versionCode ${{ inputs.build_number }})"
+            echo ""
+            echo "EAS build: \`${{ steps.build.outputs.build_id }}\`"
+            echo ""
+            echo "Next: the **Upload release artifact** workflow delivers this binary to Laravel. It is stored, inspected and left **pending** until an administrator publishes it."
+          } >> "$GITHUB_STEP_SUMMARY"

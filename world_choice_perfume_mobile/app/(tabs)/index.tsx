@@ -15,6 +15,7 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { UpdateGate } from '../../components/update/UpdateGate';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -527,6 +528,9 @@ export default function HomeScreen() {
         <Text style={styles.tagline}>"Be Smart, Nukia Kijanja"</Text>
       </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Authorized update screen #1 — see lib/update/routes.ts. */}
+      <UpdateGate />
     </SafeAreaView>
   );
 }

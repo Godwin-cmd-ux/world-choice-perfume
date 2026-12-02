@@ -1,0 +1,93 @@
+name: Detect mobile changes
+
+# Runs on every push/PR that touches the Expo app. It answers one question:
+# does this change need a new signed APK (the native runtime moved), or can it
+# be delivered as an EAS OTA update?
+#
+# It never assigns a version and never publishes anything. The comparison is
+# made against the runtime fingerprint of the last *published* release, which
+# is the only baseline that matters — a fingerprint is not compared against
+# the previous commit, because unreleased commits have never reached a device.
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'world_choice_perfume_mobile/**'
+      - '.github/workflows/detect-changes.yml'
+      - '.github/scripts/**'
+  pull_request:
+    paths:
+      - 'world_choice_perfume_mobile/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: detect-mobile-changes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    name: Classify the change
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: world_choice_perfume_mobile
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: world_choice_perfume_mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npx expo lint --max-warnings=0
+        continue-on-error: true
+
+      - name: Compute the Expo native fingerprint
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          mkdir -p ../ci-output
+          npx eas-cli@latest fingerprint:generate --platform android --json > ../ci-output/fingerprint.json
+          cat ../ci-output/fingerprint.json
+
+      - name: Compare with the last published release
+        id: compare
+        env:
+          RELEASE_API_BASE: ${{ vars.MOBILE_RELEASE_API_BASE }}
+          RELEASE_GITHUB_TOKEN: ${{ secrets.MOBILE_RELEASE_GITHUB_TOKEN }}
+          FINGERPRINT_FILE: ../ci-output/fingerprint.json
+        run: node ../.github/scripts/classify-mobile-change.mjs
+
+      - name: Report
+        run: |
+          {
+            echo "### World Choice Perfume — mobile change classification"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Native fingerprint | \`${{ steps.compare.outputs.fingerprint }}\` |"
+            echo "| Last published version | \`${{ steps.compare.outputs.published_version }}\` |"
+            echo "| Last published fingerprint | \`${{ steps.compare.outputs.published_fingerprint }}\` |"
+            echo "| Requires a new APK | **${{ steps.compare.outputs.native_change }}** |"
+            echo ""
+            echo "${{ steps.compare.outputs.advice }}"
+            echo ""
+            echo "No version is assigned automatically. Register the version in the release dashboard, then run the matching workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+

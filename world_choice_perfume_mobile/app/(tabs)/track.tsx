@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScreenHeader } from '../../components/ScreenHeader';
+import { UpdateGate } from '../../components/update/UpdateGate';
 import { EmptyView, GoldButton } from '../../components/ui';
 import { errorMessage, trackOrders, type TrackOrder, type TrackPayload } from '../../lib/api';
 import { formatDateTime, formatMoney } from '../../lib/format';
@@ -346,6 +347,9 @@ export default function TrackScreen() {
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Authorized update screen #3 — see lib/update/routes.ts. */}
+      <UpdateGate />
     </SafeAreaView>
   );
 }

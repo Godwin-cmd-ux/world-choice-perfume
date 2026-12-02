@@ -1,0 +1,146 @@
+name: Publish OTA update
+
+# Publishes a JavaScript/asset change with EAS Update and records the resulting
+# update id against a version the developer registered.
+#
+# Two guards matter:
+#   1. The workflow refuses to publish when the native fingerprint has moved —
+#      that change needs an APK, and an OTA bundle built against another runtime
+#      can never be applied by installed apps.
+#   2. Publishing to EAS does not make the release visible to users. The row is
+#      recorded as pending; an administrator publishes it in the dashboard.
+#
+# The version is typed in, never derived from commits. Pull requests and pushes
+# cannot trigger this workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Official version the developer registered (e.g. 1.0.1)'
+        required: true
+        type: string
+      build_number:
+        description: 'Android versionCode of the installed APK this OTA targets'
+        required: true
+        type: string
+      channel:
+        description: 'EAS channel to publish to'
+        required: true
+        type: choice
+        default: staging
+        options: [staging, production]
+      release_notes:
+        description: 'Release notes shown in the app'
+        required: false
+        type: string
+      mandatory:
+        description: 'Make this update mandatory'
+        required: true
+        type: choice
+        default: 'false'
+        options: ['false', 'true']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-ota-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish OTA ${{ inputs.version }}
+    runs-on: ubuntu-latest
+    # A production environment rule can require a reviewer before this runs.
+    environment: ${{ inputs.channel == 'production' && 'production' || 'staging' }}
+    defaults:
+      run:
+        working-directory: world_choice_perfume_mobile
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: world_choice_perfume_mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Compute the Expo native fingerprint
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          mkdir -p ../ci-output
+          npx eas-cli@latest fingerprint:generate --platform android --json > ../ci-output/fingerprint.json
+
+      - name: Compare with the published runtime
+        id: compare
+        env:
+          RELEASE_API_BASE: ${{ vars.MOBILE_RELEASE_API_BASE }}
+          RELEASE_GITHUB_TOKEN: ${{ secrets.MOBILE_RELEASE_GITHUB_TOKEN }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          FINGERPRINT_FILE: ../ci-output/fingerprint.json
+        run: node ../.github/scripts/classify-mobile-change.mjs
+
+      - name: Fail when the native runtime moved
+        env:
+          NATIVE_CHANGE: ${{ steps.compare.outputs.native_change }}
+        run: |
+          if [ "$NATIVE_CHANGE" != "false" ]; then
+            echo "::error::The native fingerprint differs from the published release, so this change cannot be delivered as an OTA. Run the 'Build APK' workflow instead."
+            exit 1
+          fi
+
+      - name: Publish with EAS Update
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          npx eas-cli@latest update \
+            --channel "${{ inputs.channel }}" \
+            --message "$VERSION — $RELEASE_NOTES" \
+            --non-interactive \
+            --json > ../ci-output/update.json
+          cat ../ci-output/update.json
+
+      - name: Read the EAS update reference
+        id: update
+        env:
+          UPDATE_FILE: ../ci-output/update.json
+          EXPECTED_RUNTIME_VERSION: ${{ steps.compare.outputs.fingerprint }}
+        run: node ../.github/scripts/eas-update-result.mjs
+
+      - name: Record the update against the registered version
+        env:
+          API_BASE: ${{ vars.MOBILE_RELEASE_API_BASE }}
+          RELEASE_GITHUB_TOKEN: ${{ secrets.MOBILE_RELEASE_GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          CHANNEL: ${{ inputs.channel }}
+          RUNTIME_FINGERPRINT: ${{ steps.compare.outputs.fingerprint }}
+          EAS_UPDATE_ID: ${{ steps.update.outputs.update_id }}
+          GIT_SHA: ${{ github.sha }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          MANDATORY: ${{ inputs.mandatory }}
+        run: node ../.github/scripts/post-ota-release.mjs
+
+      - name: Report
+        run: |
+          {
+            echo "### OTA ${{ inputs.version }} published to ${{ inputs.channel }}"
+            echo ""
+            echo "EAS update id: \`${{ steps.update.outputs.update_id }}\`"
+            echo "Runtime fingerprint: \`${{ steps.compare.outputs.fingerprint }}\`"
+            echo ""
+            echo "The release is recorded as **pending**. It reaches users only after an administrator approves it in the release dashboard."
+          } >> "$GITHUB_STEP_SUMMARY"

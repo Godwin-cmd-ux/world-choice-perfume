@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CartButton } from '../../components/CartButton';
 import { ScreenHeader } from '../../components/ScreenHeader';
+import { UpdateGate } from '../../components/update/UpdateGate';
 import { SwipeHoldScrollView } from '../../components/swipetabs';
 import { EmptyView, ErrorView, LoadingView } from '../../components/ui';
 import { errorMessage, fetchProducts, type ProductsPayload, type StockItem } from '../../lib/api';
@@ -317,6 +318,9 @@ export default function ShopScreen() {
       ) : null}
 
       {body()}
+
+      {/* Authorized update screen #2 — see lib/update/routes.ts. */}
+      <UpdateGate />
     </SafeAreaView>
   );
 }

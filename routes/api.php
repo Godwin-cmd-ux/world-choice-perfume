@@ -54,6 +54,9 @@ use App\Http\Controllers\Customer\InquiryController;
 use App\Http\Controllers\Customer\NewsController;
 use App\Http\Controllers\Customer\OrderController;
 use App\Http\Controllers\Customer\ProductController;
+use App\Http\Controllers\Api\Mobile\MobileReleaseAdminController;
+use App\Http\Controllers\Api\Mobile\MobileReleaseController;
+use App\Http\Middleware\EnsureMobileReleaseActor;
 use App\Http\Middleware\EnsureStaffAccessApi;
 use App\Http\Middleware\EnsureStaffSessionApi;
 use Illuminate\Support\Facades\Route;
@@ -617,4 +620,72 @@ Route::middleware(EnsureStaffSessionApi::class.':cashier,super_admin')->prefix('
     Route::get('/profile', [AdminSettingsController::class, 'profile']);
     Route::put('/profile', [AdminSettingsController::class, 'updateProfile']);
     Route::put('/profile/password', [AdminSettingsController::class, 'changePassword']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Mobile application releases (APK + OTA)
+|
+| The registry the installed app checks against. Supabase/Postgres holds the
+| official versions (see the mobile_app_releases migration); Laravel owns the
+| APK binaries and is the only download service.
+|
+| Public:
+|   GET  /api/mobile-releases/latest      — the update decision manifest
+|   GET  /api/mobile-releases/{version}   — one published release
+|   GET  /api/mobile-releases/{id}/download — signed, expiring APK download
+|
+| Administrator / machine (EnsureMobileReleaseActor):
+|   the /api/admin/mobile-releases group below
+|
+| CI can upload an APK or record an EAS update reference, but the publish
+| route only accepts a staff session or the dashboard token — GitHub Actions
+| can never release a version by itself.
+|--------------------------------------------------------------------------
+*/
+Route::prefix('mobile-releases')->group(function () {
+    Route::get('/latest', [MobileReleaseController::class, 'latest'])
+        ->middleware('throttle:60,1')
+        ->name('mobile-releases.latest');
+
+    // Declared before {version} so a version string is never read as an id.
+    Route::get('/{release}/download', [MobileReleaseController::class, 'download'])
+        ->middleware(['signed', 'throttle:30,1'])
+        ->where('release', '[0-9a-fA-F-]{36}')
+        ->name('mobile-releases.download');
+
+    Route::get('/{version}', [MobileReleaseController::class, 'show'])
+        ->where('version', '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?')
+        ->name('mobile-releases.show');
+});
+
+Route::prefix('admin/mobile-releases')->group(function () {
+    // What CI compares a fresh Expo fingerprint against.
+    Route::get('/latest-published', [MobileReleaseAdminController::class, 'latestPublished'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard,github');
+
+    Route::get('/audit-logs', [MobileReleaseAdminController::class, 'auditLogs'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard');
+
+    // Machine write paths: attach a binary, attach an EAS update reference.
+    Route::post('/upload-artifact', [MobileReleaseAdminController::class, 'uploadArtifact'])
+        ->middleware(EnsureMobileReleaseActor::class.':github,admin_dashboard');
+    Route::post('/ota-publish', [MobileReleaseAdminController::class, 'otaPublish'])
+        ->middleware(EnsureMobileReleaseActor::class.':github,admin_dashboard');
+
+    Route::get('/', [MobileReleaseAdminController::class, 'index'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard,github');
+    Route::post('/', [MobileReleaseAdminController::class, 'store'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard');
+
+    Route::get('/{id}', [MobileReleaseAdminController::class, 'show'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard,github');
+    Route::put('/{id}', [MobileReleaseAdminController::class, 'update'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard');
+
+    // Publication is a human decision — never reachable with the CI token.
+    Route::post('/{id}/publish', [MobileReleaseAdminController::class, 'publish'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard');
+    Route::post('/{id}/withdraw', [MobileReleaseAdminController::class, 'withdraw'])
+        ->middleware(EnsureMobileReleaseActor::class.':staff,admin_dashboard');
 });
