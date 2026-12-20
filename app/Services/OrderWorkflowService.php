@@ -590,9 +590,16 @@ class OrderWorkflowService
     /**
      * Mark this staff member's picked order as served.
      *
+     * Serving is the final step, so — like completing a sale — it collects the
+     * payment first: single method or a split across several methods, using
+     * the same SalePaymentService and the same rules as every sale checkout.
+     * The collected payment is stored on the order and copied to the sale it
+     * creates.
+     *
+     * @param  array<int, array{method?: string, amount?: mixed}>  $payments
      * @return array{ok: bool, message: string}
      */
-    public function serve(int $orderId, ?int $branchId, $userId, ?string $note): array
+    public function serve(int $orderId, ?int $branchId, $userId, ?string $note, ?string $paymentMode = null, array $payments = []): array
     {
         $order = $this->supabase->find('orders', $orderId);
 
@@ -610,16 +617,56 @@ class OrderWorkflowService
             return $this->fail($this->staleMessage($order, $current));
         }
 
+        // Payment is required when serving: the exact same single/split rules
+        // as a sale checkout (SalePaymentService), checked against the order
+        // total.
+        if (!in_array((string) $paymentMode, ['single', 'multi'], true)) {
+            return $this->fail('Choose a payment method (single or split payment) before serving the order.');
+        }
+
+        $paymentResult = (new \App\Services\SalePaymentService())->resolve(
+            (string) $paymentMode,
+            $payments,
+            (float) ($order['total'] ?? 0)
+        );
+
+        if (!$paymentResult['ok']) {
+            return $this->fail($paymentResult['error']);
+        }
+
+        $collectedPayment = [
+            'status' => 'paid',
+            'method' => $paymentResult['primary_method'],
+            'summary' => $paymentResult['payment_summary'],
+        ];
+
+        // Record the one sale that belongs to this order BEFORE the status
+        // flips. If the sale cannot be recorded the order stays "picked" and
+        // the staff member is told, instead of leaving a served order with no
+        // sale in the books. OrderSaleService is idempotent (sales.order_id is
+        // unique), so a retry or a racing request can never make a second one.
+        $saleResult = (new \App\Services\Invoices\OrderSaleService($this->supabase))
+            ->ensureSaleForOrder($order, $userId, 'order served', $collectedPayment);
+
+        if (!$saleResult['ok']) {
+            return $this->fail('The order was not served because its sale could not be recorded: ' . $saleResult['message']);
+        }
+
         $now = now()->toIso8601String();
 
         // assigned_to is deliberately left untouched: the picker stays on the
         // order after serving so My Completed Orders can still find it.
-        $updated = $this->supabase->update('orders', [
+        $serveData = [
             'status' => 'served',
             'served_at' => $now,
             'completed_at' => $now,
+            'payment_status' => 'paid',
+            'payment_method' => $paymentResult['primary_method'],
+            'paid_at' => $now,
             'updated_at' => $now,
-        ], ['id' => $orderId, 'status' => 'picked']);
+        ];
+
+        $updated = $this->supabase->update('orders', $serveData, ['id' => $orderId, 'status' => 'picked']);
 
         if (empty($updated)) {
             return $this->fail($this->staleMessage($this->supabase->find('orders', $orderId) ?: [], null));
@@ -627,14 +674,17 @@ class OrderWorkflowService
 
         // The handover is the moment the branch's stock actually leaves the
         // shelf, so every role that can complete an order deducts it here.
-        // Orders served by the cashier already deduct through the sale path;
-        // this service's order reference keeps that from ever happening twice.
-        $stock = $this->stock->deductForOrder($order, $userId);
+        // The "order" reference in stock_movements keeps that to once, and the
+        // generated sale points at it rather than deducting a second time.
+        $stock = $this->stock->deductForOrder($order, $userId, $saleResult['sale_id']);
 
         $this->recordNote($orderId, $note, $userId);
         $this->audit($order, 'served', $current, $orderId, $note);
 
         $message = 'Order served. It is now in My Completed Orders.';
+        if (!empty($saleResult['sale_number'])) {
+            $message .= ' Sale ' . $saleResult['sale_number'] . ' was recorded.';
+        }
 
         if (!$stock['ok']) {
             $message .= ' ' . $stock['message'];

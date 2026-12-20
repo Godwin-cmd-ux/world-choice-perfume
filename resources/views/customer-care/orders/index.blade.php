@@ -59,6 +59,9 @@
                         </td>
                         <td class="px-4 text-center">
                             <a href="{{ route('customer-care.orders.show', $order->id) }}" class="text-blue-600 hover:underline mr-2"><i class="fas fa-eye"></i></a>
+@if(($order->status ?? '') === 'served')
+    @include('partials.invoice-link', ['orderId' => $order->id, 'compact' => true])
+@endif
                             @if($awaiting)
                                 <form action="{{ route('customer-care.orders.decide', $order->id) }}" method="POST" class="inline">
                                     @csrf
@@ -75,13 +78,18 @@
                                     </button>
                                 </form>
                             @elseif($next)
-                                <form action="{{ route('customer-care.orders.update-status', $order->id) }}" method="POST" class="inline">
-                                    @csrf
-                                    <input type="hidden" name="status" value="{{ $next }}">
-                                    <button type="submit" class="{{ $next === 'picked' ? 'text-green-600' : 'text-green-700 font-bold' }} hover:underline font-medium">
-                                        <i class="fas {{ $next === 'picked' ? 'fa-hand-pointer' : 'fa-hand-holding' }} mr-1"></i>{{ ucfirst($next) }}
-                                    </button>
-                                </form>
+                                @if($next === 'served')
+                                    <a href="{{ route('customer-care.orders.show', $order->id) }}" class="text-green-700 hover:underline font-bold"><i class="fas fa-hand-holding mr-1"></i>Serve</a>
+                                @else
+                                    <form action="{{ route('customer-care.orders.update-status', $order->id) }}" method="POST" class="inline" onsubmit="return requireNote(this)">
+                                        @csrf
+                                        <input type="hidden" name="status" value="{{ $next }}">
+                                        <input type="hidden" name="note">
+                                        <button type="submit" class="text-green-600 hover:underline font-medium">
+                                            <i class="fas fa-hand-pointer mr-1"></i>{{ ucfirst($next) }}
+                                        </button>
+                                    </form>
+                                @endif
                             @endif
                         </td>
                     </tr>

@@ -156,7 +156,7 @@ class OrderController extends Controller
      */
     public function serve(Request $request, $orderId)
     {
-        $request->validate(['note' => 'required|string|max:2000']);
+        $request->validate(['note' => 'required|string|max:2000'] + \App\Services\SalePaymentService::rules());
 
         $order = $this->supabase->find('orders', $orderId);
         $supabaseUserId = auth()->user()->supabase_id ?? auth()->id();
@@ -164,197 +164,23 @@ class OrderController extends Controller
             abort(403);
         }
 
-        try {
-            // 1. Close the order
-            $serveData = [
-                'status' => 'served',
-                'updated_at' => now()->toIso8601String(),
-            ];
-            if ($this->supabase->tableHasColumn('orders', 'served_at')) {
-                $serveData['served_at'] = now()->toIso8601String();
-            }
-            if ($this->supabase->tableHasColumn('orders', 'completed_at')) {
-                $serveData['completed_at'] = now()->toIso8601String();
-            }
-            $closed = $this->supabase->update('orders', $serveData, ['id' => $orderId, 'status' => 'picked']);
+        // The shared workflow records the order's one sale (idempotent), flips
+        // the order to served and deducts stock once. The cashier handover no
+        // longer keeps its own copy of that logic, so every role produces the
+        // same sale and the same stock movements.
+        $result = $this->workflow->serve(
+            (int) $orderId,
+            $this->scope->activeBranchId(),
+            $supabaseUserId,
+            (string) $request->input('note'),
+            $request->input('payment_mode'),
+            (array) $request->input('payments', [])
+        );
 
-            if (empty($closed)) {
-                // The row was no longer 'picked' by the time we wrote, so this
-                // order was served from another tab or another cashier between
-                // the check above and here. Stop before a second sale, a second
-                // stock deduction and a second movement row get recorded.
-                return back()->with('error', 'This order has already been served. No sale was recorded.');
-            }
-
-            // Record the progress note
-            $note = $this->noteFromRequest($request);
-            $note['order_id'] = $orderId;
-            $this->supabase->insert('order_notes', $note);
-
-            // 2. Generate sale number (timestamp-based, no query needed)
-            $saleNumber = 'SALE-' . date('YmdHis') . '-' . strtoupper(substr(uniqid(), -4));
-
-            // 3. Create sale (1 HTTP call)
-            $sale = $this->supabase->insert('sales', [
-                'sale_number' => $saleNumber,
-                'branch_id' => $order['branch_id'],
-                'cashier_id' => $supabaseUserId,
-                'customer_id' => $order['customer_id'] ?? null,
-                'subtotal' => $order['total'],
-                'total' => $order['total'],
-                'payment_status' => 'paid',
-                'notes' => "Converted from order {$order['order_number']}",
-                'created_at' => now()->toIso8601String(),
-                'updated_at' => now()->toIso8601String(),
-            ]);
-
-            // 4. Fetch all order items in ONE query
-            $orderItems = $this->supabase->queryFresh('order_items', [
-                'order_id' => "eq.{$orderId}",
-            ]);
-
-            // 5. Fetch ALL stock for this branch in ONE query (instead of N)
-            $allStock = collect($this->supabase->query('branch_stock', [
-                'branch_id' => "eq.{$order['branch_id']}",
-                'select' => 'id,product_id,quantity,selling_price',
-            ]));
-            $stockMap = [];
-            foreach ($allStock as $s) {
-                $stockMap[$s['product_id']] = $s;
-            }
-
-            // 6. Prepare sale items and stock updates (no HTTP calls)
-            $saleItems = [];
-            $stockUpdates = [];
-            $stockMovements = [];
-
-            // Product categories and per-product variety availability — order
-            // items may not state a bottling, so deduct from the largest
-            // buckets first (FIFO by quantity) to keep variety counts true.
-            $orderProductIds = array_values(array_unique(array_filter(array_map(fn ($oi) => (int) ($oi['product_id'] ?? 0), $orderItems))));
-            $categoryMap = [];
-            if ($orderProductIds) {
-                foreach ($this->supabase->query('products', [
-                    'select' => 'id,category',
-                    'id' => 'in.(' . implode(',', $orderProductIds) . ')',
-                ]) as $p) {
-                    $categoryMap[(int) $p['id']] = $p['category'] ?? '';
-                }
-            }
-            $varietyStock = $this->varieties->stockForProducts((int) $order['branch_id'], $orderProductIds, fresh: true);
-            $saleItemsHaveVariety = $this->supabase->tableHasColumn('sale_items', 'volume')
-                && $this->supabase->tableHasColumn('sale_items', 'variant');
-
-            foreach ($orderItems as $orderItem) {
-                $stock = $stockMap[$orderItem['product_id']] ?? null;
-
-                if ($stock && ($stock['quantity'] ?? 0) >= ($orderItem['quantity'] ?? 0)) {
-                    $qty = (int) ($orderItem['quantity'] ?? 0);
-                    $productId = (int) $orderItem['product_id'];
-                    $isOil = ($categoryMap[$productId] ?? '') === 'Oil Fragrance';
-
-                    // The customer's choice of bottling, when the order stated
-                    // one (see database/supabase_order_item_varieties.sql).
-                    $pickVolume = (int) ($orderItem['volume'] ?? 0);
-                    $pickVariant = (string) ($orderItem['variant'] ?? '');
-
-                    $saleItem = [
-                        'sale_id' => $sale['id'],
-                        'product_id' => $orderItem['product_id'],
-                        'quantity' => $orderItem['quantity'],
-                        'unit_price' => $orderItem['unit_price'],
-                        'total' => $orderItem['total'],
-                        'created_at' => now()->toIso8601String(),
-                        'updated_at' => now()->toIso8601String(),
-                    ];
-                    if ($saleItemsHaveVariety && $pickVolume > 0 && $pickVariant !== '') {
-                        $saleItem['volume'] = $pickVolume;
-                        $saleItem['variant'] = $pickVariant;
-                    }
-                    $saleItems[] = $saleItem;
-
-                    $stockUpdates[] = [
-                        'id' => $stock['id'],
-                        'newQty' => ($stock['quantity'] ?? 0) - $qty,
-                    ];
-
-                    $stockMovements[] = [
-                        'branch_id' => $order['branch_id'],
-                        'product_id' => $orderItem['product_id'],
-                        'type' => 'sale',
-                        'quantity' => -$qty,
-                        'unit_price' => $orderItem['unit_price'],
-                        'reference_type' => 'sale',
-                        'reference_id' => $sale['id'],
-                        'performed_by' => $supabaseUserId,
-                        'notes' => "Order {$order['order_number']} served",
-                        'created_at' => now()->toIso8601String(),
-                        'updated_at' => now()->toIso8601String(),
-                    ];
-
-                    // Deduct the sold units from the product's variety buckets.
-                    // The bottling the customer ordered is used first; a line
-                    // that states none falls back to the largest buckets so the
-                    // variety counts still come out right.
-                    if ($isOil && !empty($varietyStock[$productId])) {
-                        $remaining = $qty;
-                        if ($pickVolume > 0 && $pickVariant !== '') {
-                            $take = min((int) ($varietyStock[$productId][$pickVolume][$pickVariant] ?? 0), $remaining);
-                            if ($take > 0) {
-                                $this->varieties->adjust((int) $order['branch_id'], $productId, $pickVolume, $pickVariant, -$take);
-                                $varietyStock[$productId][$pickVolume][$pickVariant] -= $take;
-                                $remaining -= $take;
-                            }
-                        }
-                        foreach ($varietyStock[$productId] as $volume => $variants) {
-                            foreach ($variants as $variant => $available) {
-                                if ($remaining <= 0) {
-                                    break 2;
-                                }
-                                if ($available <= 0) {
-                                    continue;
-                                }
-                                $take = min($available, $remaining);
-                                $this->varieties->adjust((int) $order['branch_id'], $productId, (int) $volume, (string) $variant, -$take);
-                                $varietyStock[$productId][$volume][$variant] -= $take;
-                                $remaining -= $take;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 7. Batch insert sale items (1 HTTP call instead of N)
-            if (!empty($saleItems)) {
-                $this->supabase->insertMany('sale_items', $saleItems);
-            }
-
-            // 8. Update stock quantities
-            foreach ($stockUpdates as $su) {
-                $this->supabase->update('branch_stock', [
-                    'quantity' => $su['newQty'],
-                    'updated_at' => now()->toIso8601String(),
-                ], ['id' => $su['id']]);
-            }
-
-            // 9. Batch insert stock movements (1 HTTP call instead of N)
-            if (!empty($stockMovements)) {
-                $this->supabase->insertMany('stock_movements', $stockMovements);
-            }
-
-            // 10. Audit log
-            $this->supabase->insert('audit_logs', [
-                'user_id' => $supabaseUserId,
-                'action' => 'order_served',
-                'created_at' => now()->toIso8601String(),
-                'updated_at' => now()->toIso8601String(),
-            ]);
-
-            return redirect()->route('cashier.orders.index')
-                ->with('success', 'Order served and sale recorded!');
-
-        } catch (\Exception $e) {
-            return back()->withErrors(['error' => 'Failed to serve order: ' . $e->getMessage()]);
+        if (!$result['ok']) {
+            return back()->with('error', $result['message'])->withInput();
         }
+
+        return redirect()->route('cashier.orders.index')->with('success', $result['message']);
     }
 }

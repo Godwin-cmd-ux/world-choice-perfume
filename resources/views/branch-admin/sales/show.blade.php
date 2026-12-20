@@ -3,6 +3,11 @@
 @section('header', 'Sale: ' . $sale->sale_number)
 
 @section('content')
+@if(!empty($sale->id))
+    <div class="mb-3 flex justify-end">
+        @include('partials.invoice-link', ['saleId' => $sale->id])
+    </div>
+@endif
 <div class="max-w-2xl mx-auto">
     <div class="bg-white rounded-xl shadow p-6">
         <div class="text-center mb-4">

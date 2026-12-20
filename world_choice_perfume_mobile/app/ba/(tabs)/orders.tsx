@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthField, Banner } from '../../../components/authkit';
 import { baMenu } from '../../../components/basidebar';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, SearchInput, useAsyncData } from '../../../components/adminkit';
+import { InvoiceButton } from '../../../components/InvoiceButton';
+import { OrderPaymentForm, type OrderPaymentHandle } from '../../../components/OrderPaymentForm';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { fetchBaOrders, setBaOrderPersonalName, updateBaOrderStatus, type BaOrder } from '../../../lib/baApi';
 import { formatDateTime, formatMoney } from '../../../lib/format';
@@ -31,6 +33,8 @@ export default function BaOrders() {
   const [debouncedQ, setDebouncedQ] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [serveFor, setServeFor] = useState<string | null>(null);
+  const payRef = useRef<OrderPaymentHandle>(null);
 
   // Typing filters the list as it goes; the request waits for a short pause
   // so the server is not hit on every keystroke.
@@ -56,10 +60,18 @@ export default function BaOrders() {
   }
 
   const move = async (order: BaOrder, next: 'picked' | 'served') => {
+    if (next === 'served') {
+      const payError = payRef.current?.validate();
+      if (payError) {
+        setActionError(payError);
+        return;
+      }
+    }
     setBusyKey(String(order.id));
     setActionError(null);
     try {
-      await updateBaOrderStatus(order.id, next);
+      await updateBaOrderStatus(order.id, next, undefined, next === 'served' ? payRef.current?.getPayload() : undefined);
+      if (next === 'served') setServeFor(null);
       await reload();
     } catch (e) {
       setActionError(String((e as { message?: string }).message ?? e));
@@ -208,10 +220,16 @@ export default function BaOrders() {
                     label={busyKey === key ? '…' : 'Mark Served'}
                     tone="success"
                     disabled={busyKey === key}
-                    onPress={() => move(order, 'served')}
+                    onPress={() => {
+                      setActionError(null);
+                      setServeFor(serveFor === key ? null : key);
+                    }}
                   />
                 ) : tab === 'progress' ? (
                   <Text style={styles.watchNote}>{"In a colleague's hands"}</Text>
+                ) : null}
+                {tab === 'completed' || order.status === 'served' ? (
+                  <InvoiceButton rolePrefix="ba" kind="orders" id={order.id} />
                 ) : null}
                 <ActionBtn
                   label="Personal Name"
@@ -222,6 +240,21 @@ export default function BaOrders() {
                   }}
                 />
               </View>
+
+              {serveFor === key ? (
+                <View>
+                  <OrderPaymentForm key={key} ref={payRef} total={Number(order.total ?? 0)} accent={BA_ACCENT.main} />
+                  <View style={styles.actions}>
+                    <ActionBtn
+                      label={busyKey === key ? '…' : 'Confirm Payment & Serve'}
+                      tone="success"
+                      disabled={busyKey === key}
+                      onPress={() => move(order, 'served')}
+                    />
+                    <ActionBtn label="Cancel" tone="ghost" onPress={() => setServeFor(null)} />
+                  </View>
+                </View>
+              ) : null}
 
               {nameFor === key ? (
                 <View style={styles.nameRow}>

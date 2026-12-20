@@ -74,6 +74,9 @@
                         <td class="px-4 text-gray-500">{{ $order->duration_label }}</td>
                         <td class="px-4 text-center">
                             <a href="{{ route('super-admin.orders.show', $order->id) }}" class="text-blue-600 hover:underline"><i class="fas fa-eye"></i></a>
+@if(($order->status ?? '') === 'served')
+    @include('partials.invoice-link', ['orderId' => $order->id, 'compact' => true])
+@endif
                         </td>
                     </tr>
                 @empty

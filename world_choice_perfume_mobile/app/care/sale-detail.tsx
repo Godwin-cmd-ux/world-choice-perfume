@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { Banner } from '../../components/authkit';
 import { AdminPage, BusyOverlay, DataCard, GroupLabel, KV, useAsyncData } from '../../components/adminkit';
+import { InvoiceButton } from '../../components/InvoiceButton';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { fetchSale } from '../../lib/careApi';
 import { formatDateTime, formatMoney } from '../../lib/format';
@@ -74,6 +75,8 @@ export default function CareSaleDetail() {
               <KV label="Payment status" value={sale.payment_status ?? null} />
             </View>
           </DataCard>
+
+          {sale?.id != null ? <InvoiceButton rolePrefix="care" kind="sales" id={sale.id} /> : null}
 
           <GroupLabel>Items</GroupLabel>
           {items.length === 0 ? (

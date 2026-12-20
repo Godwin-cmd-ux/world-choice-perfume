@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { Banner } from '../../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, useAsyncData } from '../../../components/adminkit';
+import { InvoiceButton } from '../../../components/InvoiceButton';
 import { careMenu } from '../../../components/caresidebar';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { fetchSales } from '../../../lib/careApi';
@@ -130,7 +131,9 @@ export default function CareSales() {
                   `${formatDateTime(sale.created_at)}${sale.payment_summary ? ` · ${sale.payment_summary}` : ''}`,
                 ]}
                 onPress={() => router.push({ pathname: '/care/sale-detail', params: { id: String(sale.id) } })}
-              />
+              >
+                <InvoiceButton rolePrefix="care" kind="sales" id={sale.id} />
+              </DataCard>
             );
           })}
         </>

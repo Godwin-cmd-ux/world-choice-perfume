@@ -3,6 +3,11 @@
 @section('header', 'Order: ' . $order->order_number)
 
 @section('content')
+@if(($order->status ?? '') === 'served' && !empty($order->id))
+    <div class="mb-3 flex justify-end">
+        @include('partials.invoice-link', ['orderId' => $order->id])
+    </div>
+@endif
 <div class="max-w-2xl mx-auto">
     <div class="bg-white rounded-xl shadow p-6">
         <div class="flex justify-between items-start mb-4">
@@ -75,9 +80,10 @@
                 </form>
             @endif
             @if($order->status === 'picked' && (in_array((string) ($order->assigned_to ?? ''), [(string) (auth()->user()->supabase_id ?? auth()->id())], true) || in_array((string) ($order->cashier_id ?? ''), [(string) (auth()->user()->supabase_id ?? auth()->id())], true)))
-                <form action="{{ route('cashier.orders.serve', $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)">@csrf
+                <form action="{{ route('cashier.orders.serve', $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)" class="w-full">@csrf
                     <input type="hidden" name="note">
-                    <button type="submit" style="background-color: #F89A1E;" class="hover:opacity-90 text-white px-4 py-2 rounded-lg font-bold"><i class="fas fa-hand-holding mr-1"></i> Mark as Served</button>
+                    @include('partials.order-payment', ['total' => $order->total, 'accent' => 'amber'])
+                    <button type="submit" style="background-color: #F89A1E;" class="mt-3 hover:opacity-90 text-white px-4 py-2 rounded-lg font-bold"><i class="fas fa-hand-holding mr-1"></i> Mark as Served</button>
                 </form>
             @endif
         </div>
@@ -92,7 +98,7 @@ function attachOrderNote(form) {
         return false;
     }
     form.querySelector('input[name="note"]').value = ta.value.trim();
-    return true;
+    return opValidateForm(form);
 }
 </script>
 @endsection

@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Services;
+
+/**
+ * Single and split payment collection — the one implementation shared by
+ * every sale checkout (web and mobile) and by the order "Mark Served" step.
+ *
+ * Rules match the sale form exactly:
+ *  - single: one method, the whole amount due is paid with it;
+ *  - multi:  one row per method with an amount, and the rows must add up to
+ *            the amount due (within 0.01);
+ *  - methods: cash, bank_transfer, mobile_payment;
+ *  - summary: "Cash 45,000, Mobile payment 10,000" (method label + amount).
+ */
+class SalePaymentService
+{
+    public const METHODS = ['cash', 'bank_transfer', 'mobile_payment'];
+
+    /** Validation rules for a payment collection request. */
+    public static function rules(): array
+    {
+        return [
+            'payment_mode' => 'required|in:single,multi',
+            'payments' => 'required|array|min:1',
+            'payments.*.method' => 'required|in:cash,bank_transfer,mobile_payment',
+            'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
+        ];
+    }
+
+    /**
+     * @param  array<int, array{method?: string, amount?: mixed}>  $payments
+     * @return array{ok: bool, error: ?string, payment_summary: string, primary_method: string, parts: array<int, string>, total_paid: float}
+     */
+    public function resolve(string $mode, array $payments, float $amountDue): array
+    {
+        $payments = array_values(array_filter(
+            $payments,
+            fn ($p) => is_array($p) && !empty($p['method'])
+        ));
+
+        if ($payments === []) {
+            return $this->fail('Choose a payment method.');
+        }
+
+        if ($mode === 'multi') {
+            $paymentTotal = collect($payments)->sum(fn ($p) => (float) ($p['amount'] ?? 0));
+            if (abs($paymentTotal - $amountDue) > 0.01) {
+                return $this->fail(
+                    'Payment breakdown (' . number_format($paymentTotal) . ') must equal the sale total (' . number_format($amountDue) . ').'
+                );
+            }
+        }
+
+        $parts = [];
+        $totalPaid = 0.0;
+        foreach ($payments as $p) {
+            $methodLabel = str_replace('_', ' ', ucfirst((string) $p['method']));
+            if ($mode === 'multi') {
+                $amount = (float) ($p['amount'] ?? 0);
+                $parts[] = $methodLabel . ' ' . number_format($amount);
+                $totalPaid += $amount;
+            } else {
+                $parts[] = $methodLabel . ' ' . number_format($amountDue);
+                $totalPaid = $amountDue;
+            }
+        }
+
+        return [
+            'ok' => true,
+            'error' => null,
+            'payment_summary' => implode(', ', $parts),
+            'primary_method' => (string) ($payments[0]['method'] ?? 'cash'),
+            'parts' => $parts,
+            'total_paid' => $totalPaid,
+        ];
+    }
+
+    /** Human label for one method key: bank_transfer => "Bank transfer". */
+    public static function methodLabel(string $method): string
+    {
+        return str_replace('_', ' ', ucfirst($method));
+    }
+
+    private function fail(string $error): array
+    {
+        return [
+            'ok' => false,
+            'error' => $error,
+            'payment_summary' => '',
+            'primary_method' => 'cash',
+            'parts' => [],
+            'total_paid' => 0.0,
+        ];
+    }
+}

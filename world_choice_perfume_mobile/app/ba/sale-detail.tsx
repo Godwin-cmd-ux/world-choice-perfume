@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Banner } from '../../components/authkit';
 import { baMenu } from '../../components/basidebar';
 import { AdminPage, BusyOverlay, DataCard, GroupLabel, KV, useAsyncData } from '../../components/adminkit';
+import { InvoiceButton } from '../../components/InvoiceButton';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { fetchBaSale } from '../../lib/baApi';
 import { formatDateTime, formatMoney } from '../../lib/format';
@@ -75,6 +76,8 @@ export default function BaSaleDetail() {
               <KV label="Payment status" value={sale.payment_status ?? null} />
             </View>
           </DataCard>
+
+          {sale?.id != null ? <InvoiceButton rolePrefix="ba" kind="sales" id={sale.id} /> : null}
 
           <GroupLabel>Items</GroupLabel>
           {items.length === 0 ? (

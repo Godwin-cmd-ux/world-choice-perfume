@@ -3,6 +3,7 @@ import { useSyncExternalStore, useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { Banner } from '../../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, useAsyncData } from '../../../components/adminkit';
+import { InvoiceButton } from '../../../components/InvoiceButton';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { cashierMonitor } from '../../../lib/cashierMonitor';
 import { fetchCashierSales } from '../../../lib/cashierApi';
@@ -124,7 +125,9 @@ export default function CashierSales() {
                 sale.payment_summary ?? null,
               ].filter(Boolean) as string[]}
               onPress={() => router.push({ pathname: '/cashier/sale-detail', params: { id: String(sale.id) } })}
-            />
+            >
+              <InvoiceButton rolePrefix="cashier" kind="sales" id={sale.id} monitorBranch={monitor?.id} />
+            </DataCard>
           ))}
         </>
       )}

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Banner } from '../../components/authkit';
 import { AdminPage, BusyOverlay, GroupLabel, KV, useAsyncData } from '../../components/adminkit';
+import { InvoiceButton } from '../../components/InvoiceButton';
 import { Card, ErrorView, GoldButton, LoadingView } from '../../components/ui';
 import { errorMessage, isApiError } from '../../lib/api';
 import { fetchAdminOrder, saveOrderPersonalName } from '../../lib/adminApi';
@@ -73,6 +74,8 @@ export default function OrderDetail() {
               <KV label="Waiting:" value={order.duration_label ? String(order.duration_label) : null} />
             </View>
           </Card>
+
+          {String(order.status ?? '') === 'served' ? <InvoiceButton rolePrefix="admin" kind="orders" id={String(order.id ?? '')} /> : null}
 
           <GroupLabel>Items</GroupLabel>
           <Card style={{ gap: 8 }}>

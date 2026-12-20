@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { Banner } from '../../../components/authkit';
 import { baMenu } from '../../../components/basidebar';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, useAsyncData } from '../../../components/adminkit';
+import { InvoiceButton } from '../../../components/InvoiceButton';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { fetchBaSales } from '../../../lib/baApi';
 import { formatDateTime, formatMoney } from '../../../lib/format';
@@ -114,7 +115,9 @@ export default function BaSales() {
               badgeTone="success"
               lines={[formatDateTime(sale.created_at), sale.cashier?.name ? `Cashier: ${sale.cashier.name}` : null, sale.payment_summary ?? null].filter(Boolean) as string[]}
               onPress={() => router.push({ pathname: '/ba/sale-detail', params: { id: String(sale.id) } })}
-            />
+            >
+              <InvoiceButton rolePrefix="ba" kind="sales" id={sale.id} />
+            </DataCard>
           ))}
         </>
       )}

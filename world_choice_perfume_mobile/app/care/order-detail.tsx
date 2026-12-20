@@ -1,8 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AuthField, Banner } from '../../components/authkit';
 import { AdminPage, BusyOverlay, DataCard, GroupLabel, KV, useAsyncData } from '../../components/adminkit';
+import { OrderPaymentForm, type OrderPaymentHandle } from '../../components/OrderPaymentForm';
+import { InvoiceButton } from '../../components/InvoiceButton';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { decideOrder, fetchOrder, setOrderPersonalName, updateOrderStatus } from '../../lib/careApi';
 import { formatDateTime, formatMoney } from '../../lib/format';
@@ -26,6 +28,7 @@ export default function CareOrderDetail() {
   const [noteDraft, setNoteDraft] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const payRef = useRef<OrderPaymentHandle>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   if (sessionExpired) {
@@ -75,13 +78,20 @@ export default function CareOrderDetail() {
       return;
     }
     if (!id) return;
+    if (next === 'served') {
+      const payError = payRef.current?.validate();
+      if (payError) {
+        setActionError(payError);
+        return;
+      }
+    }
     setBusyKey(next);
     setActionError(null);
     try {
       const res =
         next === 'pending' || next === 'failed'
           ? await decideOrder(id, next, note)
-          : await updateOrderStatus(id, next, note);
+          : await updateOrderStatus(id, next, note, next === 'served' ? payRef.current?.getPayload() : undefined);
       setNoteDraft('');
       setNotice(res.message);
       await reload();
@@ -129,6 +139,8 @@ export default function CareOrderDetail() {
               {order.delivery_notes ? <KV label="Notes" value={order.delivery_notes} /> : null}
             </View>
           </DataCard>
+
+          {status === 'served' && order?.id != null ? <InvoiceButton rolePrefix="care" kind="orders" id={order.id} /> : null}
 
           {data?.canName ? (
             <>
@@ -203,6 +215,9 @@ export default function CareOrderDetail() {
                 style={styles.noteInput}
                 autoCapitalize="sentences"
               />
+              {allowed.includes('served') ? (
+                <OrderPaymentForm key={String(order?.id ?? 'order')} ref={payRef} total={Number(order?.total ?? 0)} accent={CC_ACCENT.main} />
+              ) : null}
               <View style={styles.actions}>
                 {allowed.map((s) => (
                   <ActionBtn

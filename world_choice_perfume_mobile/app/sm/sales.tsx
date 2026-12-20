@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Banner } from '../../components/authkit';
 import { AdminPage, Chip, ChipRow, DataCard, GroupLabel, StatGrid, StatTile, useAsyncData } from '../../components/adminkit';
+import { InvoiceButton } from '../../components/InvoiceButton';
 import { EmptyView, ErrorView, LoadingView } from '../../components/ui';
 import { fetchSales, type SmSale } from '../../lib/smApi';
 import { BUTTON, COLORS, RADIUS, SM_ACCENT } from '../../lib/theme';
@@ -102,6 +103,7 @@ export default function SmSales() {
                 badgeTone="success"
                 onPress={() => setOpenId(openId === String(s.id) ? null : String(s.id))}
               >
+                <InvoiceButton rolePrefix="sm" kind="sales" id={s.id} />
                 {openId === String(s.id) ? <SaleDetail sale={s} /> : null}
               </DataCard>
             ))

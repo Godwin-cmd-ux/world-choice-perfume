@@ -46,6 +46,7 @@
                     <tr class="border-t hover:bg-gray-50">
                         <td class="py-3 px-4 font-medium">
                             <a href="{{ route('seller.sales.show', $sale->id) }}" class="text-cyan-700 hover:underline">{{ $sale->sale_number ?? '—' }}</a>
+                                @include('partials.invoice-link', ['saleId' => $sale->id, 'compact' => true])
                         </td>
                         <td class="px-4 text-gray-500">{{ $sale->customer?->name ?? 'Walk-in' }}</td>
                         <td class="px-4">

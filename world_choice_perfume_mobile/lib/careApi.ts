@@ -12,6 +12,7 @@
  * mails for everyone else, and those endpoints answer 403 if called anyway
  * ("Only customer care from MIKOCHENI BRANCH HQ can access this page.").
  */
+import type { PaymentPayload } from './orderPayment';
 import { apiDelete, apiGet, apiPost, apiPut } from './api';
 
 /* ------------------------------------------------------------------ *
@@ -344,11 +345,16 @@ export function fetchOrder(id: number | string): Promise<{
   return apiGet(`/care/orders/${id}`);
 }
 
-export function updateOrderStatus(id: number | string, status: 'picked' | 'served', note: string): Promise<{ message: string }> {
+export function updateOrderStatus(
+  id: number | string,
+  status: 'picked' | 'served',
+  note: string,
+  payment?: PaymentPayload,
+): Promise<{ message: string }> {
   // The server's statusChangeRules() requires a note on every status change
   // ("what point you have reached") — the screens collect it before calling,
   // exactly like the website's requireNote()/attachOrderNote() prompts.
-  return apiPost<{ message: string }>(`/care/orders/${id}/status`, { status, note });
+  return apiPost<{ message: string }>(`/care/orders/${id}/status`, { status, note, ...(payment ?? {}) });
 }
 
 /**

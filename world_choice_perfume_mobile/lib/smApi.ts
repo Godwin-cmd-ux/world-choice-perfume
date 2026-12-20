@@ -14,6 +14,7 @@
  *   * `scope.can_monitor_cross_branch` — the Kinondoni manager may pass
  *     `branchId` to read-only listing calls to monitor another branch.
  */
+import type { PaymentPayload } from './orderPayment';
 import { apiDelete, apiGet, apiPost, apiPut } from './api';
 
 /* ------------------------------------------------------------------ *
@@ -751,8 +752,13 @@ export function fetchOrder(id: number | string): Promise<{
   return apiGet(`/sm/orders/${id}`);
 }
 
-export function updateOrderStatus(id: number | string, status: 'picked' | 'served', note?: string): Promise<{ message: string }> {
-  return apiPost<{ message: string }>(`/sm/orders/${id}/status`, { status, note });
+export function updateOrderStatus(
+  id: number | string,
+  status: 'picked' | 'served',
+  note?: string,
+  payment?: PaymentPayload,
+): Promise<{ message: string }> {
+  return apiPost<{ message: string }>(`/sm/orders/${id}/status`, { status, note, ...(payment ?? {}) });
 }
 
 export function setOrderPersonalName(id: number | string, personal_order_name: string): Promise<{ message: string }> {

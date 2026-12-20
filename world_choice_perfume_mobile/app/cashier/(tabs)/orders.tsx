@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
-import { useSyncExternalStore, useEffect, useState } from 'react';
+import { useSyncExternalStore, useEffect, useState, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthField, Banner } from '../../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, SearchInput, useAsyncData } from '../../../components/adminkit';
+import { InvoiceButton } from '../../../components/InvoiceButton';
+import { OrderPaymentForm, type OrderPaymentHandle } from '../../../components/OrderPaymentForm';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { cashierMonitor } from '../../../lib/cashierMonitor';
 import {
@@ -56,6 +58,7 @@ export default function CashierOrders() {
   const [actFor, setActFor] = useState<string | null>(null);
   const [actKind, setActKind] = useState<'picked' | 'served'>('picked');
   const [noteDraft, setNoteDraft] = useState('');
+  const payRef = useRef<OrderPaymentHandle>(null);
 
   const [nameFor, setNameFor] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
@@ -72,13 +75,20 @@ export default function CashierOrders() {
 
   const confirmAct = async (order: CashierOrder) => {
     if (!actFor || noteDraft.trim() === '') return;
+    if (actKind === 'served') {
+      const payError = payRef.current?.validate();
+      if (payError) {
+        setActionError(payError);
+        return;
+      }
+    }
     setBusyKey(`act-${actFor}`);
     setActionError(null);
     try {
       if (actKind === 'picked') {
         await pickCashierOrder(order.id, noteDraft.trim());
       } else {
-        await serveCashierOrder(order.id, noteDraft.trim());
+        await serveCashierOrder(order.id, noteDraft.trim(), payRef.current?.getPayload());
       }
       setActFor(null);
       setNoteDraft('');
@@ -211,6 +221,9 @@ export default function CashierOrders() {
                     }}
                   />
                 ) : null}
+                {tab === 'completed' ? (
+                  <InvoiceButton rolePrefix="cashier" kind="orders" id={order.id} monitorBranch={monitor?.id} />
+                ) : null}
                 {!monitoring ? (
                   <ActionBtn
                     label="Personal Name"
@@ -225,23 +238,28 @@ export default function CashierOrders() {
               </View>
 
               {actFor === key ? (
-                <View style={styles.noteRow}>
-                  <View style={{ flex: 1 }}>
-                    <AuthField
-                      label={`${actKind === 'picked' ? 'Pick' : 'Serve'} note (required)`}
-                      value={noteDraft}
-                      onChangeText={setNoteDraft}
-                      placeholder={actKind === 'picked' ? 'Picked up' : 'Served'}
-                      icon="document-text-outline"
-                      maxLength={2000}
+                <View>
+                  {actKind === 'served' ? (
+                    <OrderPaymentForm key={actFor} ref={payRef} total={Number(order.total ?? 0)} accent={CASHIER_ACCENT.main} />
+                  ) : null}
+                  <View style={styles.noteRow}>
+                    <View style={{ flex: 1 }}>
+                      <AuthField
+                        label={`${actKind === 'picked' ? 'Pick' : 'Serve'} note (required)`}
+                        value={noteDraft}
+                        onChangeText={setNoteDraft}
+                        placeholder={actKind === 'picked' ? 'Picked up' : 'Served'}
+                        icon="document-text-outline"
+                        maxLength={2000}
+                      />
+                    </View>
+                    <ActionBtn
+                      label={busyKey === `act-${key}` ? '…' : 'Confirm'}
+                      tone="primary"
+                      disabled={busyKey === `act-${key}` || noteDraft.trim() === ''}
+                      onPress={() => confirmAct(order)}
                     />
                   </View>
-                  <ActionBtn
-                    label={busyKey === `act-${key}` ? '…' : 'Confirm'}
-                    tone="primary"
-                    disabled={busyKey === `act-${key}` || noteDraft.trim() === ''}
-                    onPress={() => confirmAct(order)}
-                  />
                 </View>
               ) : null}
 

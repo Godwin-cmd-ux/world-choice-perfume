@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthField, Banner } from '../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, useAsyncData, messageOf } from '../../components/adminkit';
+import { InvoiceButton } from '../../components/InvoiceButton';
+import { OrderPaymentForm, type OrderPaymentHandle } from '../../components/OrderPaymentForm';
 import { EmptyView, ErrorView, LoadingView } from '../../components/ui';
 import { fetchOrders, setOrderPersonalName, updateOrderStatus, type SmOrder } from '../../lib/smApi';
 import { BUTTON, COLORS, RADIUS, SM_ACCENT } from '../../lib/theme';
@@ -24,6 +26,8 @@ export default function SmOrders() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [personalName, setPersonalName] = useState('');
+  const [serveFor, setServeFor] = useState<string | null>(null);
+  const payRef = useRef<OrderPaymentHandle>(null);
 
   if (sessionExpired) {
     return (
@@ -118,9 +122,13 @@ export default function SmOrders() {
                         <Text style={[styles.smallBtnText, styles.primaryText]}>Mark picked</Text>
                       </Pressable>
                     ) : null}
+                    {status === 'served' ? <InvoiceButton rolePrefix="sm" kind="orders" id={id} /> : null}
                     {status !== 'served' ? (
                       <Pressable
-                        onPress={() => run(() => updateOrderStatus(id, 'served'))}
+                        onPress={() => {
+                          setActionError(null);
+                          setServeFor(serveFor === id ? null : id);
+                        }}
                         style={({ pressed }) => [styles.smallBtn, styles.primary, pressed && styles.pressed]}
                         accessibilityRole="button"
                       >
@@ -128,6 +136,30 @@ export default function SmOrders() {
                       </Pressable>
                     ) : null}
                   </View>
+                  {serveFor === id ? (
+                    <View>
+                      <OrderPaymentForm key={id} ref={payRef} total={Number((o as { total?: number }).total ?? 0)} accent={SM_ACCENT.main} />
+                      <View style={styles.actionRow}>
+                        <Pressable
+                          onPress={() => {
+                            const payError = payRef.current?.validate();
+                            if (payError) {
+                              setActionError(payError);
+                              return;
+                            }
+                            run(() => updateOrderStatus(id, 'served', undefined, payRef.current?.getPayload()), () => setServeFor(null));
+                          }}
+                          style={({ pressed }) => [styles.smallBtn, styles.primary, pressed && styles.pressed]}
+                          accessibilityRole="button"
+                        >
+                          <Text style={[styles.smallBtnText, styles.primaryText]}>Confirm & Serve</Text>
+                        </Pressable>
+                        <Pressable onPress={() => setServeFor(null)} style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]} accessibilityRole="button">
+                          <Text style={styles.smallBtnText}>Cancel</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </DataCard>

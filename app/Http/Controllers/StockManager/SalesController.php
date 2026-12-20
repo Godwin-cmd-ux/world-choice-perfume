@@ -453,27 +453,18 @@ class SalesController extends Controller
                 return back()->withErrors(['items' => 'Add at least one product or empty bottle to the sale.'])->withInput();
             }
 
-            // 5. Build payment summary
-            $payments = $validated['payments'] ?? [];
-            if ($validated['payment_mode'] === 'multi') {
-                $paymentTotal = collect($payments)->sum(fn ($p) => (float) ($p['amount'] ?? 0));
-                if (abs($paymentTotal - $subtotal) > 0.01) {
-                    return back()->withErrors([
-                        'payments' => 'Payment breakdown (' . number_format($paymentTotal) . ') must equal the sale total (' . number_format($subtotal) . ').',
-                    ])->withInput();
-                }
+            // Payment summary — shared SalePaymentService (same rules as every
+            // sale checkout and the order serve payment step).
+            $paymentResult = (new \App\Services\SalePaymentService())->resolve(
+                $validated['payment_mode'],
+                $validated['payments'] ?? [],
+                (float) $subtotal
+            );
+            if (!$paymentResult['ok']) {
+                return back()->withErrors(['payments' => $paymentResult['error']])->withInput();
             }
-            $paymentParts = [];
-            foreach ($payments as $p) {
-                $methodLabel = str_replace('_', ' ', ucfirst($p['method']));
-                if ($validated['payment_mode'] === 'multi') {
-                    $paymentParts[] = $methodLabel . ' ' . number_format($p['amount'] ?? 0);
-                } else {
-                    $paymentParts[] = $methodLabel . ' ' . number_format($subtotal);
-                }
-            }
-            $paymentSummary = implode(', ', $paymentParts);
-            $primaryMethod = $payments[0]['method'] ?? 'cash';
+            $paymentSummary = $paymentResult['payment_summary'];
+            $primaryMethod = $paymentResult['primary_method'];
 
             // 6. Create sale
             $saleData = [

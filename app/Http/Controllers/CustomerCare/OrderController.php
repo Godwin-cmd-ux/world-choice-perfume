@@ -94,12 +94,23 @@ class OrderController extends Controller
             return back()->with('error', 'An order can only move to picked or served.');
         }
 
+        if ($next === 'served') {
+            $request->validate(\App\Services\SalePaymentService::rules());
+        }
+
         $userId = auth()->user()->supabase_id ?? auth()->id();
         $branchId = (int) auth()->user()->branch_id;
 
         $result = $next === 'picked'
             ? $this->workflow->pick((int) $orderId, $branchId, $userId, $note)
-            : $this->workflow->serve((int) $orderId, $branchId, $userId, $note);
+            : $this->workflow->serve(
+                (int) $orderId,
+                $branchId,
+                $userId,
+                $note,
+                $request->input('payment_mode'),
+                (array) $request->input('payments', [])
+            );
 
         return $result['ok']
             ? back()->with('success', $result['message'])

@@ -15,6 +15,7 @@
  *     with waiting times and team activity, but picking/serving still
  *     belongs to whoever claimed the order — the server refuses a takeover.
  */
+import type { PaymentPayload } from './orderPayment';
 import { apiGet, apiPost, apiPut } from './api';
 
 /* ------------------------------------------------------------------ *
@@ -212,10 +213,19 @@ export function fetchBaOrder(id: number | string): Promise<{
   return apiGet(`/ba/orders/${id}`);
 }
 
-export function updateBaOrderStatus(id: number | string, status: 'picked' | 'served', note?: string): Promise<{ message: string }> {
+export function updateBaOrderStatus(
+  id: number | string,
+  status: 'picked' | 'served',
+  note?: string,
+  payment?: PaymentPayload,
+): Promise<{ message: string }> {
   // The server's statusChangeRules() requires a note on every status
   // change — default it so a quick tap still satisfies the website's rule.
-  return apiPost<{ message: string }>(`/ba/orders/${id}/status`, { status, note: note ?? (status === 'picked' ? 'Picked up' : 'Served') });
+  return apiPost<{ message: string }>(`/ba/orders/${id}/status`, {
+    status,
+    note: note ?? (status === 'picked' ? 'Picked up' : 'Served'),
+    ...(payment ?? {}),
+  });
 }
 
 export function setBaOrderPersonalName(id: number | string, personal_order_name: string): Promise<{ message: string }> {

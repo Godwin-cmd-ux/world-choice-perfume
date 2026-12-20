@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthField, Banner } from '../../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, SearchInput, useAsyncData } from '../../../components/adminkit';
+import { InvoiceButton } from '../../../components/InvoiceButton';
+import { OrderPaymentForm, type OrderPaymentHandle } from '../../../components/OrderPaymentForm';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { fetchSellerOrders, setSellerOrderPersonalName, updateSellerOrderStatus, type SellerOrder } from '../../../lib/sellerApi';
 import { formatDateTime, formatMoney } from '../../../lib/format';
@@ -29,6 +31,8 @@ export default function SellerOrders() {
   const [debouncedQ, setDebouncedQ] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [serveFor, setServeFor] = useState<string | null>(null);
+  const payRef = useRef<OrderPaymentHandle>(null);
 
   // Typing filters the list as it goes; the request waits for a short pause
   // so the server is not hit on every keystroke.
@@ -54,10 +58,18 @@ export default function SellerOrders() {
   }
 
   const move = async (order: SellerOrder, next: 'picked' | 'served') => {
+    if (next === 'served') {
+      const payError = payRef.current?.validate();
+      if (payError) {
+        setActionError(payError);
+        return;
+      }
+    }
     setBusyKey(String(order.id));
     setActionError(null);
     try {
-      await updateSellerOrderStatus(order.id, next);
+      await updateSellerOrderStatus(order.id, next, undefined, next === 'served' ? payRef.current?.getPayload() : undefined);
+      if (next === 'served') setServeFor(null);
       await reload();
     } catch (e) {
       setActionError(String((e as { message?: string }).message ?? e));
@@ -172,8 +184,14 @@ export default function SellerOrders() {
                     label={busyKey === key ? '…' : 'Mark Served'}
                     tone="success"
                     disabled={busyKey === key}
-                    onPress={() => move(order, 'served')}
+                    onPress={() => {
+                      setActionError(null);
+                      setServeFor(serveFor === key ? null : key);
+                    }}
                   />
+                ) : null}
+                {tab === 'completed' || order.status === 'served' ? (
+                  <InvoiceButton rolePrefix="seller" kind="orders" id={order.id} />
                 ) : null}
                 <ActionBtn
                   label="Personal Name"
@@ -184,6 +202,21 @@ export default function SellerOrders() {
                   }}
                 />
               </View>
+
+              {serveFor === key ? (
+                <View>
+                  <OrderPaymentForm key={key} ref={payRef} total={Number(order.total ?? 0)} accent={SELLER_ACCENT.main} />
+                  <View style={styles.actions}>
+                    <ActionBtn
+                      label={busyKey === key ? '…' : 'Confirm Payment & Serve'}
+                      tone="success"
+                      disabled={busyKey === key}
+                      onPress={() => move(order, 'served')}
+                    />
+                    <ActionBtn label="Cancel" tone="ghost" onPress={() => setServeFor(null)} />
+                  </View>
+                </View>
+              ) : null}
 
               {nameFor === key ? (
                 <View style={styles.nameRow}>

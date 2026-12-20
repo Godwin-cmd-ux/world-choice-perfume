@@ -272,25 +272,18 @@ trait SmSalesSupport
             $this->fail(['items' => 'Add at least one product or empty bottle to the sale.']);
         }
 
-        // 5. Payment summary.
-        $payments = $validated['payments'] ?? [];
-        if ($validated['payment_mode'] === 'multi') {
-            $paymentTotal = collect($payments)->sum(fn ($p) => (float) ($p['amount'] ?? 0));
-            if (abs($paymentTotal - $subtotal) > 0.01) {
-                $this->fail(['payments' => 'Payment breakdown ('.number_format($paymentTotal).') must equal the sale total ('.number_format($subtotal).').']);
-            }
+        // 5. Payment — the shared SalePaymentService (identical rules to the
+        // website sale checkout and the order serve payment step).
+        $paymentResult = (new \App\Services\SalePaymentService())->resolve(
+            $validated['payment_mode'],
+            $validated['payments'] ?? [],
+            (float) $subtotal
+        );
+        if (! $paymentResult['ok']) {
+            $this->fail(['payments' => $paymentResult['error']]);
         }
-        $paymentParts = [];
-        foreach ($payments as $p) {
-            $methodLabel = str_replace('_', ' ', ucfirst($p['method']));
-            if ($validated['payment_mode'] === 'multi') {
-                $paymentParts[] = $methodLabel.' '.number_format($p['amount'] ?? 0);
-            } else {
-                $paymentParts[] = $methodLabel.' '.number_format($subtotal);
-            }
-        }
-        $paymentSummary = implode(', ', $paymentParts);
-        $primaryMethod = $payments[0]['method'] ?? 'cash';
+        $paymentSummary = $paymentResult['payment_summary'];
+        $primaryMethod = $paymentResult['primary_method'];
 
         // 6. Create the sale.
         $saleData = [

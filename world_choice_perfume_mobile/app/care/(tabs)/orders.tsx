@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AuthField, Banner } from '../../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, SearchInput, useAsyncData } from '../../../components/adminkit';
+import { OrderPaymentForm, type OrderPaymentHandle } from '../../../components/OrderPaymentForm';
 import { careMenu } from '../../../components/caresidebar';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { decideOrder, fetchOrders, setOrderPersonalName, updateOrderStatus, type CcOrder } from '../../../lib/careApi';
@@ -56,6 +57,7 @@ export default function CareOrders() {
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [noteNext, setNoteNext] = useState<'picked' | 'served' | 'pending' | 'failed' | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const payRef = useRef<OrderPaymentHandle>(null);
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -80,13 +82,20 @@ export default function CareOrders() {
       setActionError('Enter a note about this order update (what point you have reached) before changing the status.');
       return;
     }
+    if (noteNext === 'served') {
+      const payError = payRef.current?.validate();
+      if (payError) {
+        setActionError(payError);
+        return;
+      }
+    }
     setBusyKey(noteFor);
     setActionError(null);
     try {
       if (noteNext === 'pending' || noteNext === 'failed') {
         await decideOrder(noteFor, noteNext, note);
       } else {
-        await updateOrderStatus(noteFor, noteNext, note);
+        await updateOrderStatus(noteFor, noteNext, note, noteNext === 'served' ? payRef.current?.getPayload() : undefined);
       }
       setNoteFor(null);
       setNoteDraft('');
@@ -261,6 +270,9 @@ export default function CareOrders() {
 
               {noteFor === key ? (
                 <View style={styles.noteWrap}>
+                  {noteNext === 'served' ? (
+                    <OrderPaymentForm key={noteFor} ref={payRef} total={Number(order.total ?? 0)} accent={CC_ACCENT.main} />
+                  ) : null}
                   <Text style={styles.noteHint}>
                     Enter what point you have reached for this order before changing the status.
                   </Text>

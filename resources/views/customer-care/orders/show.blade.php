@@ -3,6 +3,11 @@
 @section('header', 'Order: ' . ($order->order_number ?? 'N/A'))
 
 @section('content')
+@if(($order->status ?? '') === 'served' && !empty($order->id))
+    <div class="mb-3 flex justify-end">
+        @include('partials.invoice-link', ['orderId' => $order->id])
+    </div>
+@endif
 <div class="max-w-2xl mx-auto">
     <div class="bg-white rounded-xl shadow p-6">
         <div class="flex justify-between items-start mb-4">
@@ -64,9 +69,12 @@
                     placeholder="e.g. Order received and being packed..."></textarea>
                 <div class="flex gap-3 flex-wrap">
                     @foreach($allowed as $s)
-                        <form action="{{ route($actionRoute, $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)">@csrf
+                        <form action="{{ route($actionRoute, $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)" class="w-full">@csrf
                             <input type="hidden" name="status" value="{{ $s }}">
                             <input type="hidden" name="note">
+                            @if($s === 'served')
+                                @include('partials.order-payment', ['total' => $order->total, 'accent' => 'blue'])
+                            @endif
                             <button type="submit" class="text-white px-4 py-2 rounded-lg {{ $s === 'failed' ? 'bg-red-600 hover:bg-red-700' : ($s === 'pending' ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700') }}">
                                 <i class="fas {{ $s === 'failed' ? 'fa-trash-can' : ($s === 'pending' ? 'fa-check' : 'fa-arrow-right') }} mr-1"></i>
                                 {{ $actionLabels[$s] ?? 'Mark ' . ucfirst($s) }}
@@ -85,7 +93,7 @@
 function attachOrderNote(form) {
     var ta = document.getElementById('order-note-input');
     form.querySelector('input[name="note"]').value = ta ? ta.value.trim() : '';
-    return true;
+    return opValidateForm(form);
 }
 </script>
 @endsection

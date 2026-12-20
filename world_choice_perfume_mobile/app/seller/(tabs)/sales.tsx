@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { Banner } from '../../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, useAsyncData } from '../../../components/adminkit';
+import { InvoiceButton } from '../../../components/InvoiceButton';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { fetchSellerSales } from '../../../lib/sellerApi';
 import { formatDateTime, formatMoney } from '../../../lib/format';
@@ -106,7 +107,9 @@ export default function SellerSales() {
               badgeTone="success"
               lines={[formatDateTime(sale.created_at), sale.payment_summary ?? null].filter(Boolean) as string[]}
               onPress={() => router.push({ pathname: '/seller/sale-detail', params: { id: String(sale.id) } })}
-            />
+            >
+              <InvoiceButton rolePrefix="seller" kind="sales" id={sale.id} />
+            </DataCard>
           ))}
         </>
       )}

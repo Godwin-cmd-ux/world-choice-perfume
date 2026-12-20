@@ -118,6 +118,12 @@ Route::get('/news/{post}', [NewsController::class, 'show'])->name('customer.news
 Route::post('/contact', [InquiryController::class, 'store'])->name('customer.contact.store');
 
 // Customer Orders
+// Customer invoice: only through the short-lived signed link shown on the
+// customer's own tracked-order result. No staff session is involved.
+Route::get('/invoice/order/{order}', [App\Http\Controllers\InvoiceController::class, 'customerOrder'])
+    ->middleware('signed')
+    ->name('invoices.public.order');
+
 Route::prefix('orders')->name('customer.orders.')->group(function () {
     Route::get('/create', [OrderController::class, 'create'])->name('create');
     Route::post('/', [OrderController::class, 'store'])->name('store');
@@ -244,6 +250,11 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
     // A member edits their own details here. Email and password are not
     // editable: both are the sign-in credentials the super admin sets on the
     // account, so they live on the staff detail page instead.
+    // Invoices — one PDF per sale and per served order. The controller checks
+    // the signed-in role against the transaction before anything is rendered.
+    Route::get('/invoices/sales/{sale}', [App\Http\Controllers\InvoiceController::class, 'sale'])->name('invoices.sales');
+    Route::get('/invoices/orders/{order}', [App\Http\Controllers\InvoiceController::class, 'order'])->name('invoices.orders');
+
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::post('/profile/branch-location', [ProfileController::class, 'updateBranchLocation'])->name('profile.branch-location');

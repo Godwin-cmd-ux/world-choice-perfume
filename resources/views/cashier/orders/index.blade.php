@@ -57,6 +57,9 @@
                         </td>
                         <td class="px-4 text-center">
                             <a href="{{ route('cashier.orders.show', $order->id) }}" class="text-blue-600 hover:underline mr-2"><i class="fas fa-eye"></i></a>
+@if(($order->status ?? '') === 'served')
+    @include('partials.invoice-link', ['orderId' => $order->id, 'compact' => true])
+@endif
                             @unless($inCrossBranch)
                             @if($order->status === 'pending')
                                 <form action="{{ route('cashier.orders.pick', $order->id) }}" method="POST" class="inline" onsubmit="return requireNote(this)">
@@ -64,9 +67,7 @@
                                 </form>
                             @endif
                             @if($order->status === 'picked' && $isMine)
-                                <form action="{{ route('cashier.orders.serve', $order->id) }}" method="POST" class="inline" onsubmit="return requireNote(this)">
-                                    @csrf <input type="hidden" name="note"><button type="submit" class="text-green-700 hover:underline font-bold"><i class="fas fa-hand-holding mr-1"></i>Served</button>
-                                </form>
+                                <a href="{{ route('cashier.orders.show', $order->id) }}" class="text-green-700 hover:underline font-bold"><i class="fas fa-hand-holding mr-1"></i>Serve</a>
                             @endif
                             @endunless
                         </td>

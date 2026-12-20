@@ -3,6 +3,11 @@
 @section('header', 'Order: ' . $order->order_number)
 
 @section('content')
+@if(($order->status ?? '') === 'served' && !empty($order->id))
+    <div class="mb-3 flex justify-end">
+        @include('partials.invoice-link', ['orderId' => $order->id])
+    </div>
+@endif
 <div class="max-w-2xl mx-auto">
     <div class="bg-white rounded-xl shadow p-6">
         <div class="flex justify-between items-start mb-4">
@@ -56,7 +61,53 @@
             </div>
         @endif
 
+        @php
+            $allowed = $transitions[$order->status] ?? [];
+            $me = (string) ($userId ?? '');
+            $isLocked = $order->status !== 'pending'
+                && !in_array((string) ($order->assigned_to ?? ''), [$me], true)
+                && !in_array((string) ($order->cashier_id ?? ''), [$me], true);
+        @endphp
+        @if($isLocked)
+            <div class="mt-4 bg-gray-50 border border-gray-200 text-gray-500 px-4 py-3 rounded-lg text-sm">
+                <i class="fas fa-lock mr-1"></i> This order was picked by another staff member. Only they can update it.
+            </div>
+        @elseif($allowed)
+            <div class="mt-4 border-t pt-3">
+                <label for="order-note-input" class="block text-sm font-medium text-gray-700 mb-1">Order Note <span class="text-red-500">*</span></label>
+                <p class="text-xs text-gray-400 mb-2">Enter what point you have reached for this order before changing the status.</p>
+                <textarea id="order-note-input" rows="2" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm mb-3"
+                    placeholder="e.g. Order received and being packed..."></textarea>
+                <div class="flex gap-3 flex-wrap">
+                    @foreach($allowed as $s)
+                        <form action="{{ route('branch-admin.orders.update-status', $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)" class="w-full">@csrf
+                            <input type="hidden" name="status" value="{{ $s }}">
+                            <input type="hidden" name="note">
+                            @if($s === 'served')
+                                @include('partials.order-payment', ['total' => $order->total, 'accent' => 'amber'])
+                            @endif
+                            <button type="submit" class="mt-3 bg-amber-500 hover:opacity-90 text-white px-4 py-2 rounded-lg">
+                                <i class="fas fa-arrow-right mr-1"></i>
+                                Mark {{ ucfirst($s) }}
+                            </button>
+                        </form>
+                    @endforeach
+                </div>
+            </div>
+        @endif
     </div>
     <a href="{{ route('branch-admin.orders.index') }}" class="mt-4 inline-block text-amber-700 hover:underline">&larr; Back to Orders</a>
+</div>
+<script>
+function attachOrderNote(form) {
+    var ta = document.getElementById('order-note-input');
+    if (!ta || !ta.value.trim()) {
+        alert('Please enter a note about this order update before changing the status.');
+        return false;
+    }
+    form.querySelector('input[name="note"]').value = ta.value.trim();
+    return opValidateForm(form);
+}
+</script>
 </div>
 @endsection

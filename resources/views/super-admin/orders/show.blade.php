@@ -3,6 +3,11 @@
 @section('header', 'Order ' . ($order->order_number ?? ''))
 
 @section('content')
+@if(($order->status ?? '') === 'served' && !empty($order->id))
+    <div class="mb-3 flex justify-end">
+        @include('partials.invoice-link', ['orderId' => $order->id])
+    </div>
+@endif
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     <div class="lg:col-span-2">
         <div class="bg-white rounded-xl shadow overflow-hidden">

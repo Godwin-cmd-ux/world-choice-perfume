@@ -186,6 +186,7 @@ Route::middleware(EnsureStaffSessionApi::class.':super_admin')->prefix('admin')-
     // Orders monitor (all branches).
     Route::get('/orders', [AdminOrderController::class, 'index']);
     Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
+    Route::get('/orders/{id}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'order']);
     Route::post('/orders/{id}/personal-name', [AdminOrderController::class, 'personalName']);
 
     // Staff management.
@@ -366,11 +367,13 @@ Route::middleware(EnsureStaffSessionApi::class.':stock_manager')->prefix('sm')->
     Route::get('/sales/options', [SmSalesController::class, 'options']);
     Route::post('/sales', [SmSalesController::class, 'store']);
     Route::get('/sales/{sale}', [SmSalesController::class, 'show']);
+    Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
 
     // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
     Route::middleware('orders.branch')->group(function () {
         Route::get('/orders', [SmOrderController::class, 'index']);
         Route::get('/orders/{order}', [SmOrderController::class, 'show']);
+        Route::get('/orders/{order}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'order']);
         Route::post('/orders/{order}/status', [SmOrderController::class, 'updateStatus']);
         Route::post('/orders/{order}/personal-name', [SmOrderController::class, 'personalName']);
     });
@@ -427,11 +430,13 @@ Route::middleware(EnsureStaffSessionApi::class.':customer_care')->prefix('care')
     Route::get('/sales/options', [CcSalesController::class, 'options']);
     Route::post('/sales', [CcSalesController::class, 'store']);
     Route::get('/sales/{sale}', [CcSalesController::class, 'show']);
+    Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
 
     // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
     Route::middleware('orders.branch')->group(function () {
         Route::get('/orders', [CcOrderController::class, 'index']);
         Route::get('/orders/{order}', [CcOrderController::class, 'show']);
+        Route::get('/orders/{order}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'order']);
         Route::post('/orders/{order}/decide', [CcOrderController::class, 'decide']);
         Route::post('/orders/{order}/status', [CcOrderController::class, 'updateStatus']);
         Route::post('/orders/{order}/personal-name', [CcOrderController::class, 'personalName']);
@@ -497,11 +502,13 @@ Route::middleware(EnsureStaffSessionApi::class.':branch_admin')->prefix('ba')->g
     Route::get('/sales/options', [BaSalesController::class, 'options']);
     Route::post('/sales', [BaSalesController::class, 'store']);
     Route::get('/sales/{sale}', [BaSalesController::class, 'show']);
+    Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
 
     // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
     Route::middleware('orders.branch')->group(function () {
         Route::get('/orders', [BaOrderController::class, 'index']);
         Route::get('/orders/{order}', [BaOrderController::class, 'show']);
+        Route::get('/orders/{order}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'order']);
         Route::post('/orders/{order}/status', [BaOrderController::class, 'updateStatus']);
         Route::post('/orders/{order}/personal-name', [BaOrderController::class, 'personalName']);
     });
@@ -551,11 +558,13 @@ Route::middleware(EnsureStaffSessionApi::class.':seller')->prefix('seller')->gro
     Route::get('/sales/options', [SeSalesController::class, 'options']);
     Route::post('/sales', [SeSalesController::class, 'store']);
     Route::get('/sales/{sale}', [SeSalesController::class, 'show']);
+    Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
 
     // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
     Route::middleware('orders.branch')->group(function () {
         Route::get('/orders', [SeOrderController::class, 'index']);
         Route::get('/orders/{order}', [SeOrderController::class, 'show']);
+        Route::get('/orders/{order}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'order']);
         Route::post('/orders/{order}/status', [SeOrderController::class, 'updateStatus']);
         Route::post('/orders/{order}/personal-name', [SeOrderController::class, 'personalName']);
     });
@@ -598,6 +607,7 @@ Route::middleware(EnsureStaffSessionApi::class.':cashier,super_admin')->prefix('
     Route::get('/sales/options', [CaSalesController::class, 'options']);
     Route::post('/sales', [CaSalesController::class, 'store']);
     Route::get('/sales/{sale}', [CaSalesController::class, 'show']);
+    Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
 
     // Expenses — the only role that commits them.
     Route::get('/expenses', [CaExpenseController::class, 'index']);
@@ -607,6 +617,7 @@ Route::middleware(EnsureStaffSessionApi::class.':cashier,super_admin')->prefix('
     Route::middleware('orders.branch')->group(function () {
         Route::get('/orders', [CaOrderController::class, 'index']);
         Route::get('/orders/{order}', [CaOrderController::class, 'show']);
+        Route::get('/orders/{order}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'order']);
         Route::post('/orders/{order}/pick', [CaOrderController::class, 'pick']);
         Route::post('/orders/{order}/serve', [CaOrderController::class, 'serve']);
         Route::post('/orders/{order}/personal-name', [CaOrderController::class, 'personalName']);

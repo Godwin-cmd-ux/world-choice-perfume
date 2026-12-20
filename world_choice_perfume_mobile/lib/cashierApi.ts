@@ -17,6 +17,7 @@
  *   * pick and serve each REQUIRE a note, and serve records the sale and
  *     deducts stock — the full handover, not a plain status flip.
  */
+import type { PaymentPayload } from './orderPayment';
 import { apiGet, apiPost, apiPut } from './api';
 
 /* ------------------------------------------------------------------ *
@@ -271,8 +272,12 @@ export function pickCashierOrder(id: number | string, note: string): Promise<{ m
  * Serve a picked order — the full handover: the sale is recorded and stock
  * deducted server-side. The note is required, exactly like the website.
  */
-export function serveCashierOrder(id: number | string, note: string): Promise<{ message: string }> {
-  return apiPost<{ message: string }>(`/cashier/orders/${id}/serve`, { note });
+export function serveCashierOrder(
+  id: number | string,
+  note: string,
+  payment?: PaymentPayload,
+): Promise<{ message: string }> {
+  return apiPost<{ message: string }>(`/cashier/orders/${id}/serve`, { note, ...(payment ?? {}) });
 }
 
 export function setCashierOrderPersonalName(id: number | string, personal_order_name: string): Promise<{ message: string }> {

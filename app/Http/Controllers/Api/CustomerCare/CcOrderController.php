@@ -75,12 +75,23 @@ class CcOrderController extends CcBaseController
             $this->fail(['status' => 'An order can only move to picked or served.']);
         }
 
+        if ($next === 'served') {
+            $request->validate(\App\Services\SalePaymentService::rules());
+        }
+
         $userId = $this->performingUserId($request);
         $branchId = $this->ownBranchId($request);
 
         $result = $next === 'picked'
             ? $workflow->pick($orderId, $branchId, $userId, (string) $request->input('note', ''))
-            : $workflow->serve($orderId, $branchId, $userId, (string) $request->input('note', ''));
+            : $workflow->serve(
+                $orderId,
+                $branchId,
+                $userId,
+                (string) $request->input('note', ''),
+                $request->input('payment_mode'),
+                (array) $request->input('payments', [])
+            );
 
         if (! $result['ok']) {
             $this->fail(['error' => $result['message']]);

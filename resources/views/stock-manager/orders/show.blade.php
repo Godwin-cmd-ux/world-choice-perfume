@@ -3,6 +3,11 @@
 @section('header', 'Order: ' . $order->order_number)
 
 @section('content')
+@if(($order->status ?? '') === 'served' && !empty($order->id))
+    <div class="mb-3 flex justify-end">
+        @include('partials.invoice-link', ['orderId' => $order->id])
+    </div>
+@endif
 <div class="max-w-2xl mx-auto">
     <div class="bg-white rounded-xl shadow p-6">
         <div class="flex justify-between items-start mb-4">
@@ -68,9 +73,12 @@
                         placeholder="e.g. Order received and being packed..."></textarea>
                     <div class="flex gap-3 flex-wrap">
                         @foreach($allowed as $s)
-                            <form action="{{ route('stock-manager.orders.update-status', $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)">@csrf
+                            <form action="{{ route('stock-manager.orders.update-status', $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)" class="w-full">@csrf
                                 <input type="hidden" name="status" value="{{ $s }}">
                                 <input type="hidden" name="note">
+                                @if($s === 'served')
+                                    @include('partials.order-payment', ['total' => $order->total, 'accent' => 'emerald'])
+                                @endif
                                 <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg">
                                     <i class="fas fa-arrow-right mr-1"></i>
                                     Mark {{ ucfirst($s) }}
@@ -92,7 +100,7 @@ function attachOrderNote(form) {
         return false;
     }
     form.querySelector('input[name="note"]').value = ta.value.trim();
-    return true;
+    return opValidateForm(form);
 }
 </script>
 @endsection

@@ -65,6 +65,7 @@
                         <td class="px-4 text-center">
                             <div class="inline-flex items-center justify-center gap-3">
                                 <a href="{{ route('customer-care.sales.show', $sale->id) }}" class="text-blue-600 hover:underline" title="View sale"><i class="fas fa-eye"></i></a>
+                                @include('partials.invoice-link', ['saleId' => $sale->id, 'compact' => true])
                                 @include('partials.sale-change-actions', [
                                     'sale' => $sale,
                                     'editRoute' => 'customer-care.sales.edit',

@@ -95,6 +95,13 @@
                         </p>
                     @endforeach
                     <p class="font-display font-bold text-gold-400 pt-2">Total: TZS {{ number_format($order->total) }}</p>
+                    @if(($order->status ?? '') === 'served')
+                        <div class="pt-3">
+                            <a href="{{ \Illuminate\Support\Facades\URL::temporarySignedRoute('invoices.public.order', now()->addMinutes(30), ['order' => $order->id]) }}" class="inline-flex items-center gap-2 px-4 py-2 border border-gold-500/30 hover:bg-gold-500/10 text-gold-300 text-xs font-medium rounded-lg transition" title="Download Invoice" aria-label="Download Invoice">
+                                <i class="fas fa-file-invoice"></i> Download Invoice
+                            </a>
+                        </div>
+                    @endif
                 </div>
 
                 @if(collect($order->timeline ?? [])->count() > 0)
