@@ -183,7 +183,7 @@ class SmProductStockController extends SmBaseController
             'unit_cost' => 'nullable|numeric|min:0',
             'selling_price' => 'required|numeric|min:0',
             'variety_price' => 'nullable|numeric|min:0',
-            'category' => 'required|in:Oil Fragrance,Brand Perfume,Measured Brand perfume',
+            'category' => 'required|in:Oil Fragrance,Brand Perfume,Measured Brand perfume,Topwear,Accessories',
             'bottle_volume' => 'nullable|integer|in:6,10,12,30,50,100',
             'bottle_variant' => 'nullable|string|max:32',
             'date_received' => 'required|date',

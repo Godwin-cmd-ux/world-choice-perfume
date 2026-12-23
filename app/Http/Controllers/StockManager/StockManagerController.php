@@ -626,7 +626,7 @@ class StockManagerController extends Controller
     {
         $validated = $request->validate([
             'product_id' => 'required',
-            'category' => 'required|in:Oil Fragrance,Brand Perfume,Measured Brand perfume',
+            'category' => 'required|in:Oil Fragrance,Brand Perfume,Measured Brand perfume,Topwear,Accessories',
             'date_received' => 'required|date',
             'items' => 'required|array|min:1',
             'items.*.quantity' => 'required|integer|min:1',
@@ -643,8 +643,8 @@ class StockManagerController extends Controller
         $category = $validated['category'];
 
         // Item lines exist for oil fragrance only, where one product is bottled
-        // in several volumes. Brand perfume and Measured Brand perfume are single entries.
-        if (in_array($category, ['Brand Perfume', 'Measured Brand perfume'], true) && count($validated['items']) > 1) {
+        // in several volumes. Other categories are single entries.
+        if (in_array($category, ['Brand Perfume', 'Measured Brand perfume', 'Topwear', 'Accessories'], true) && count($validated['items']) > 1) {
             return back()->withErrors(['items' => $category . ' entries can only have one item line.'])->withInput();
         }
 

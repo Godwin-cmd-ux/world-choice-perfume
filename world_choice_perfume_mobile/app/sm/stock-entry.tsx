@@ -13,7 +13,7 @@ import {
 import { COLORS, SM_ACCENT, RADIUS } from '../../lib/theme';
 import { smMenu } from '../../components/smsidebar';
 
-const CATEGORIES = ['Brand Perfume', 'Oil Fragrance', 'Measured Brand perfume'] as const;
+const CATEGORIES = ['Brand Perfume', 'Oil Fragrance', 'Measured Brand perfume', 'Topwear', 'Accessories'] as const;
 const DETAIL_VOLUMES = [30, 50, 100];
 
 /**

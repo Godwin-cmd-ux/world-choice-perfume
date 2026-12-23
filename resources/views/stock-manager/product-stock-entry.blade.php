@@ -28,6 +28,8 @@
                     <option value="Oil Fragrance" {{ old('category', $preselectCategory ?? null) == 'Oil Fragrance' ? 'selected' : '' }}>Oil Fragrance</option>
                     <option value="Brand Perfume" {{ old('category', $preselectCategory ?? null) == 'Brand Perfume' ? 'selected' : '' }}>Brand Perfume</option>
                     <option value="Measured Brand perfume" {{ old('category', $preselectCategory ?? null) == 'Measured Brand perfume' ? 'selected' : '' }}>Measured Brand perfume</option>
+                    <option value="Topwear" {{ old('category', $preselectCategory ?? null) == 'Topwear' ? 'selected' : '' }}>Topwear</option>
+                    <option value="Accessories" {{ old('category', $preselectCategory ?? null) == 'Accessories' ? 'selected' : '' }}>Accessories</option>
                 </select>
                 <p class="text-[11px] text-gray-400 mt-1">
                     <i class="fas fa-info-circle mr-1"></i>Choose a category first — only its products are searchable below.
