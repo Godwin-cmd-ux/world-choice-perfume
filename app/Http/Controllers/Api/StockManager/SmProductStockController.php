@@ -141,6 +141,14 @@ class SmProductStockController extends SmBaseController
             'order' => 'name.asc',
         ]);
 
+        $productCosts = (new \App\Services\ProductCostService($this->supabase))
+            ->forProducts(collect($products)->pluck('id')->all());
+        $products = collect($products)->map(function ($p) use ($productCosts) {
+            $cost = $productCosts[(int) ($p['id'] ?? 0)] ?? [];
+            $p['selling_price'] = isset($cost['selling_price']) ? (float) $cost['selling_price'] : null;
+            return $p;
+        })->values()->all();
+
         $preselect = null;
         $productId = (string) ($request->query('product_id') ?? '');
         if ($productId !== '') {

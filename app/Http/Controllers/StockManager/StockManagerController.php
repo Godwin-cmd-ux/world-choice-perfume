@@ -577,6 +577,14 @@ class StockManagerController extends Controller
             'order' => 'name.asc',
         ]);
 
+        $productCosts = (new \App\Services\ProductCostService($this->supabase))
+            ->forProducts(collect($products)->pluck('id')->all());
+        $products = collect($products)->map(function ($p) use ($productCosts) {
+            $cost = $productCosts[(int) ($p['id'] ?? 0)] ?? [];
+            $p['selling_price'] = isset($cost['selling_price']) ? (float) $cost['selling_price'] : null;
+            return $p;
+        })->all();
+
         // Arriving from the low-stock list, which already knows what it wants
         // topped up. The category has to be chosen too, because the product
         // list below is filtered by it.

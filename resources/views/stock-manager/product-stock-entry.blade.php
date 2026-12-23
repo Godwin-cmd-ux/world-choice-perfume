@@ -59,6 +59,9 @@
                 <p class="text-[11px] text-gray-400 mt-1">
                     <i class="fas fa-info-circle mr-1"></i>Type to search — spaces are allowed. Pick the resembling product from the suggestions.
                 </p>
+                <div id="product-selling-price-display" class="hidden mt-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+                    <i class="fas fa-tag mr-1"></i>Product selling price: <strong id="product-selling-price-value">-</strong>
+                </div>
             </div>
 
             <div class="mb-4">
@@ -217,6 +220,7 @@ function onCategoryChange() {
     document.getElementById('product_id').value = '';
     document.getElementById('product_search').value = '';
     hideProductSuggestions();
+    updateProductSellingPriceDisplay();
 
     if (!isOilFragrance()) {
         collapseToSingleLine();
@@ -313,6 +317,7 @@ function selectProduct(productId, label) {
 function onProductSearch() {
     // A new search invalidates the previous pick until a suggestion is chosen.
     document.getElementById('product_id').value = '';
+    updateProductSellingPriceDisplay();
     renderProductSuggestions();
 }
 
@@ -330,7 +335,56 @@ function onProductSearchKey(event) {
     }
 }
 
+function selectedProduct() {
+    const id = String(document.getElementById('product_id').value || '');
+    if (!id) return null;
+    return (allProducts || []).find(function (p) { return String(p.id) === id; }) || null;
+}
+
+function formatTzs(value) {
+    const num = Number(value);
+    if (!isFinite(num)) return '';
+    return 'TZS ' + num.toLocaleString('en-US');
+}
+
+function updateProductSellingPriceDisplay() {
+    const display = document.getElementById('product-selling-price-display');
+    const valueEl = document.getElementById('product-selling-price-value');
+    if (!display || !valueEl) return;
+
+    const product = selectedProduct();
+    if (!product) {
+        display.classList.add('hidden');
+        valueEl.textContent = '-';
+        return;
+    }
+
+    const price = product.selling_price;
+    if (price === null || price === undefined || price === '') {
+        valueEl.textContent = 'Not set';
+    } else {
+        valueEl.textContent = formatTzs(price);
+    }
+    display.classList.remove('hidden');
+}
+
+function applyProductSellingPriceToLines(force) {
+    const product = selectedProduct();
+    if (!product || product.selling_price === null || product.selling_price === undefined || product.selling_price === '') {
+        return;
+    }
+    document.querySelectorAll('#item-lines [data-item-line]').forEach(function (line) {
+        const input = line.querySelector('[data-field="selling_price"]');
+        if (!input) return;
+        if (force || input.value === '' || input.value === null) {
+            input.value = product.selling_price;
+        }
+    });
+}
+
 function onProductChange() {
+    updateProductSellingPriceDisplay();
+    applyProductSellingPriceToLines(true);
     document.querySelectorAll('#item-lines [data-item-line]').forEach(function (line) {
         toggleBottleVolume(line);
     });
@@ -353,6 +407,13 @@ function addItemLine(values) {
     setLineValue(line, 'quantity', values.quantity);
     setLineValue(line, 'bottle_volume', values.bottle_volume);
     setLineValue(line, 'selling_price', values.selling_price);
+
+    if (values.selling_price === undefined || values.selling_price === null || values.selling_price === '') {
+        const product = selectedProduct();
+        if (product && product.selling_price !== null && product.selling_price !== undefined && product.selling_price !== '') {
+            setLineValue(line, 'selling_price', product.selling_price);
+        }
+    }
 
     toggleBottleVolume(line, values.bottle_variant || '');
     renumberLines();
@@ -539,9 +600,10 @@ function hideVariantField(line) {
         document.getElementById('product_id').value = productId;
         const picked = (allProducts || []).find(function (p) { return String(p.id) === productId; });
         if (picked) {
-            document.getElementById('product_search').value = picked.name + ' — ' + picked.brand;
+            document.getElementById('product_search').value = picked.name + ' - ' + picked.brand;
         }
     }
+    updateProductSellingPriceDisplay();
 
     document.addEventListener('click', function (event) {
         if (!event.target.closest('[data-product-picker]')) {
