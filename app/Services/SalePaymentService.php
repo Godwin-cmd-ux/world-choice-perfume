@@ -3,19 +3,19 @@
 namespace App\Services;
 
 /**
- * Single and split payment collection — the one implementation shared by
+ * Single and split payment collection - the one implementation shared by
  * every sale checkout (web and mobile) and by the order "Mark Served" step.
  *
  * Rules match the sale form exactly:
  *  - single: one method, the whole amount due is paid with it;
  *  - multi:  one row per method with an amount, and the rows must add up to
  *            the amount due (within 0.01);
- *  - methods: cash, bank_transfer, mobile_payment;
- *  - summary: "Cash 45,000, Mobile payment 10,000" (method label + amount).
+ *  - methods: cash, crdb, nmb, mpesa, mix_by_yas;
+ *  - summary: "Cash 45,000, M-PESA 10,000" (method label + amount).
  */
 class SalePaymentService
 {
-    public const METHODS = ['cash', 'bank_transfer', 'mobile_payment'];
+    public const METHODS = ['cash', 'crdb', 'nmb', 'mpesa', 'mix_by_yas', 'bank_transfer', 'mobile_payment'];
 
     /** Validation rules for a payment collection request. */
     public static function rules(): array
@@ -23,7 +23,7 @@ class SalePaymentService
         return [
             'payment_mode' => 'required|in:single,multi',
             'payments' => 'required|array|min:1',
-            'payments.*.method' => 'required|in:cash,bank_transfer,mobile_payment',
+            'payments.*.method' => 'required|in:cash,crdb,nmb,mpesa,mix_by_yas,bank_transfer,mobile_payment',
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
         ];
     }
@@ -55,7 +55,7 @@ class SalePaymentService
         $parts = [];
         $totalPaid = 0.0;
         foreach ($payments as $p) {
-            $methodLabel = str_replace('_', ' ', ucfirst((string) $p['method']));
+            $methodLabel = self::methodLabel((string) $p['method']);
             if ($mode === 'multi') {
                 $amount = (float) ($p['amount'] ?? 0);
                 $parts[] = $methodLabel . ' ' . number_format($amount);
@@ -76,10 +76,19 @@ class SalePaymentService
         ];
     }
 
-    /** Human label for one method key: bank_transfer => "Bank transfer". */
+    /** Human label for one method key. */
     public static function methodLabel(string $method): string
     {
-        return str_replace('_', ' ', ucfirst($method));
+        return match ($method) {
+            'cash' => 'Cash',
+            'crdb' => 'CRDB',
+            'nmb' => 'NMB',
+            'mpesa' => 'M-PESA',
+            'mix_by_yas' => 'MIX BY YAS',
+            'bank_transfer' => 'Bank transfer',
+            'mobile_payment' => 'Mobile payment',
+            default => str_replace('_', ' ', ucfirst($method)),
+        };
     }
 
     private function fail(string $error): array

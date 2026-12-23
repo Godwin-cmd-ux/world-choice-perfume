@@ -183,8 +183,10 @@
             <div id="singlePayment" class="space-y-3">
                 <select name="payments[0][method]" class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-{{ $accent }}-500">
                     <option value="cash">Cash</option>
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="mobile_payment">Mobile Payment</option>
+                    <option value="crdb">CRDB</option>
+                    <option value="nmb">NMB</option>
+                    <option value="mpesa">M-PESA</option>
+                    <option value="mix_by_yas">MIX BY YAS</option>
                 </select>
             </div>
 
@@ -193,8 +195,10 @@
                     <div class="payment-row flex gap-2 items-center">
                         <select name="payments[0][method]" class="w-40 px-3 py-2 border rounded-lg text-sm">
                             <option value="cash">Cash</option>
-                            <option value="bank_transfer">Bank Transfer</option>
-                            <option value="mobile_payment">Mobile Payment</option>
+                            <option value="crdb">CRDB</option>
+                            <option value="nmb">NMB</option>
+                            <option value="mpesa">M-PESA</option>
+                            <option value="mix_by_yas">MIX BY YAS</option>
                         </select>
                         <input type="number" name="payments[0][amount]" step="0.01" min="0" placeholder="Amount" class="flex-1 px-3 py-2 border rounded-lg text-sm payment-amount" oninput="validatePayments()">
                         <button type="button" onclick="removePaymentRow(this)" class="text-red-500 hover:text-red-700 px-2"><i class="fas fa-times"></i></button>
