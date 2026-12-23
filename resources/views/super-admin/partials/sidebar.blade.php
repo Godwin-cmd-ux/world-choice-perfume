@@ -27,6 +27,11 @@
             <i class="fas fa-receipt w-5 text-center"></i>
             <span>Sales</span>
         </a>
+        <a href="{{ route('cashier.sales.create') }}"
+           class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 {{ request()->routeIs('cashier.sales.create') ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30' : 'text-gray-300 hover:bg-gray-700 hover:text-white' }}">
+            <i class="fas fa-cash-register w-5 text-center"></i>
+            <span>Sell (Emergency)</span>
+        </a>
         <a href="{{ route('super-admin.branches.index') }}"
            class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 {{ request()->routeIs('super-admin.branches.*') ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30' : 'text-gray-300 hover:bg-gray-700 hover:text-white' }}">
             <i class="fas fa-store w-5 text-center"></i>

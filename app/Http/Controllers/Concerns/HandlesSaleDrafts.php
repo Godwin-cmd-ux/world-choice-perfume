@@ -28,7 +28,7 @@ trait HandlesSaleDrafts
      */
     public function saveDraft(Request $request)
     {
-        $draftId = $this->persistSaleDraft($request, (int) auth()->user()->branch_id);
+        $draftId = $this->persistSaleDraft($request, $this->saleDraftBranchId());
 
         if ($draftId === null) {
             $reason = trim((string) $this->supabase->lastErrorMessage());

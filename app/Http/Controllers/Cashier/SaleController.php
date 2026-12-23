@@ -9,6 +9,7 @@ use App\Services\BottleStockService;
 use App\Services\CashierScope;
 use App\Services\ProductVarietyStockService;
 use App\Services\SupabaseService;
+use App\Support\BranchAccess;
 use App\Support\BusinessDay;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -146,14 +147,61 @@ class SaleController extends Controller
         ]);
     }
 
+    /**
+     * The branch a sale is written against.
+     *
+     * Staff sell from their own branch. The Super Admin account has no branch,
+     * so an emergency sale names one on the form; the last pick is kept in the
+     * session so the form reopens on it.
+     */
+    private function saleBranchId(Request $request): int
+    {
+        if (!$this->scope->isSuperAdmin()) {
+            return (int) (auth()->user()->branch_id ?? 0);
+        }
+
+        $picked = (int) $request->input('branch_id', 0);
+        if ($picked > 0 && $this->scope->branchName($picked) !== null) {
+            $request->session()->put('emergency_sale_branch_id', $picked);
+
+            return $picked;
+        }
+
+        $remembered = (int) $request->session()->get('emergency_sale_branch_id', 0);
+        if ($remembered > 0 && $this->scope->branchName($remembered) !== null) {
+            return $remembered;
+        }
+
+        return BranchAccess::HEAD_QUARTERS_ID;
+    }
+
     public function create(Request $request)
     {
-        if ($this->scope->inCrossBranchMode()) {
+        // The Super Admin may sell from any branch (emergency), so monitoring
+        // one must not stand in the way of recording that sale.
+        if (!$this->scope->isSuperAdmin() && $this->scope->inCrossBranchMode()) {
             return redirect()->route('cashier.sales.index')
                 ->with('error', 'Sales cannot be made while monitoring another branch. Exit the branch to record a sale.');
         }
 
-        $branchId = auth()->user()->branch_id;
+        if ($this->scope->isSuperAdmin() && $this->scope->inCrossBranchMode()) {
+            // Monitoring is read-only, so the sale could never be posted from
+            // it. Leave the monitor session on the way in, starting on the
+            // branch that was being monitored.
+            $request->session()->put('emergency_sale_branch_id', $this->scope->activeBranchId());
+            $this->scope->exitBranch();
+            session()->flash('success', 'Stopped monitoring the branch so this emergency sale can be recorded.');
+        }
+
+        $branchId = $this->saleBranchId($request);
+
+        $branches = $this->scope->isSuperAdmin()
+            ? collect($this->supabase->query('branches', [
+                'select' => 'id,name',
+                'is_active' => 'eq.true',
+                'order' => 'name.asc',
+            ]))
+            : collect();
 
         $rawStock = $this->supabase->query('branch_stock', [
             'select' => '*, product:products(id,name,brand,category,images:product_images(image_url))',
@@ -191,7 +239,10 @@ class SaleController extends Controller
             return $draft;
         }
 
-        return view('cashier.sales.create', compact('products', 'bottleStock', 'bottleVariants', 'productVarieties', 'draft'));
+        return view('cashier.sales.create', compact('products', 'bottleStock', 'bottleVariants', 'productVarieties', 'draft') + [
+            'branches' => $branches,
+            'sellBranchId' => $branchId,
+        ]);
     }
 
     protected function saleCreateRouteName(): string
@@ -205,7 +256,9 @@ class SaleController extends Controller
      */
     protected function saleDraftBranchId(): int
     {
-        return $this->scope->activeBranchId();
+        return $this->scope->isSuperAdmin()
+            ? $this->saleBranchId(request())
+            : $this->scope->activeBranchId();
     }
 
     public function store(Request $request)
@@ -239,7 +292,7 @@ class SaleController extends Controller
             $validated['empty_bottles'] = [];
         }
 
-        $branchId = auth()->user()->branch_id;
+        $branchId = $this->saleBranchId($request);
 
         try {
             // 1. Determine customer. A new customer typed on the form is saved
@@ -497,6 +550,9 @@ class SaleController extends Controller
                 'payment_method' => $primaryMethod,
                 'payment_summary' => $paymentSummary,
                 'payment_status' => 'paid',
+                // Emergency sales are recorded by the Super Admin account, which
+                // owns no branch, so the note says so for later tracking.
+                'notes' => $this->scope->isSuperAdmin() ? 'Emergency sale by Super Admin' : null,
                 'created_at' => now()->toIso8601String(),
                 'updated_at' => now()->toIso8601String(),
             ];
