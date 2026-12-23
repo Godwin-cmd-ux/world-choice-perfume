@@ -329,6 +329,34 @@ class SaleCorrectionTest extends TestCase
         }
     }
 
+    public function test_a_sale_paid_by_mpesa_can_be_corrected_and_keeps_its_method(): void
+    {
+        $calls = [];
+        $sale = $this->sale($this->todayStamp());
+        $sale['payment_method'] = 'mpesa';
+        $sale['payment_summary'] = 'M-PESA 100,000';
+        $this->fakeCorrectionApi($calls, $sale);
+
+        // The edit form must offer and pre-select the method the sale was paid with.
+        $html = (string) $this->get('/cashier/sales/5/edit')->assertOk()->getContent();
+        $this->assertStringContainsString('<option value="mpesa" selected', $html);
+
+        $response = $this->put('/cashier/sales/5', [
+            'customer_id' => '',
+            'payment_method' => 'mpesa',
+            'payment_summary' => '',
+            'subtotal' => 100000,
+            'discount' => 0,
+            'notes' => 'Method unchanged',
+        ]);
+
+        $response->assertRedirect(route('cashier.sales.index'));
+        $patch = $this->findCall($calls, 'PATCH', '/rest/v1/sales?');
+        $this->assertNotNull($patch);
+        $this->assertSame('mpesa', $patch['data']['payment_method'] ?? null);
+        $this->assertSame('M-PESA 100,000', $patch['data']['payment_summary'] ?? null);
+    }
+
     private function todayStamp(): string
     {
         return BusinessDay::stamp(BusinessDay::now());

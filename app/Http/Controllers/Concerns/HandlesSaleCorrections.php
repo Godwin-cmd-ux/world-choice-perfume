@@ -78,7 +78,7 @@ trait HandlesSaleCorrections
 
         $validated = $request->validate([
             'customer_id' => 'nullable|integer',
-            'payment_method' => 'required|in:cash,bank_transfer,mobile_payment',
+            'payment_method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payment_summary' => 'nullable|string|max:500',
             'subtotal' => 'nullable|numeric|min:0',
             'discount' => 'nullable|numeric|min:0',
@@ -116,7 +116,7 @@ trait HandlesSaleCorrections
         $customerId = $customerId ?: ($sale['customer_id'] ?? null);
         $paymentSummary = trim((string) ($validated['payment_summary'] ?? ''));
         if ($paymentSummary === '') {
-            $paymentSummary = str_replace('_', ' ', ucfirst($validated['payment_method']))
+            $paymentSummary = \App\Services\SalePaymentService::methodLabel($validated['payment_method'])
                 . ' ' . number_format($subtotal - $discount);
         }
 

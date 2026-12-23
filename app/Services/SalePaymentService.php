@@ -17,13 +17,33 @@ class SalePaymentService
 {
     public const METHODS = ['cash', 'crdb', 'nmb', 'mpesa', 'mix_by_yas', 'bank_transfer', 'mobile_payment'];
 
+    /**
+     * Validation rule for one payment method, built from METHODS so every
+     * checkout accepts exactly the methods the form offers.
+     */
+    public static function methodRule(): string
+    {
+        return 'in:' . implode(',', self::METHODS);
+    }
+
+    /** @return array<string, string> method key => label, in display order. */
+    public static function options(): array
+    {
+        $options = [];
+        foreach (self::METHODS as $method) {
+            $options[$method] = self::methodLabel($method);
+        }
+
+        return $options;
+    }
+
     /** Validation rules for a payment collection request. */
     public static function rules(): array
     {
         return [
             'payment_mode' => 'required|in:single,multi',
             'payments' => 'required|array|min:1',
-            'payments.*.method' => 'required|in:cash,crdb,nmb,mpesa,mix_by_yas,bank_transfer,mobile_payment',
+            'payments.*.method' => 'required|' . self::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
         ];
     }

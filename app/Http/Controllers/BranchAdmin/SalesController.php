@@ -173,7 +173,7 @@ class SalesController extends Controller
             'customer_phone' => 'nullable|string|max:20',
             'payment_mode' => 'required|in:single,multi',
             'payments' => 'required|array|min:1',
-            'payments.*.method' => 'required|in:cash,bank_transfer,mobile_payment',
+            'payments.*.method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
             'items' => 'required_without:empty_bottles|array|min:1',
             'items.*.product_id' => 'required',

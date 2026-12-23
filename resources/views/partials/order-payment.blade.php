@@ -31,9 +31,9 @@
 
     <div class="op-single">
         <select name="payments[0][method]" aria-label="Payment method" class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-{{ $opAccent }}-500">
-            <option value="cash">Cash</option>
-            <option value="bank_transfer">Bank Transfer</option>
-            <option value="mobile_payment">Mobile Payment</option>
+            @foreach (\App\Services\SalePaymentService::options() as $value => $label)
+                <option value="{{ $value }}">{{ $label }}</option>
+            @endforeach
         </select>
     </div>
 
@@ -41,9 +41,9 @@
         <div class="op-rows space-y-2">
             <div class="op-row flex gap-2 items-center">
                 <select name="payments[0][method]" aria-label="Payment method" class="w-40 px-3 py-2 border rounded-lg text-sm">
-                    <option value="cash">Cash</option>
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="mobile_payment">Mobile Payment</option>
+                    @foreach (\App\Services\SalePaymentService::options() as $value => $label)
+                        <option value="{{ $value }}">{{ $label }}</option>
+                    @endforeach
                 </select>
                 <input type="number" name="payments[0][amount]" step="0.01" min="0" placeholder="Amount" aria-label="Amount" class="op-amount flex-1 px-3 py-2 border rounded-lg text-sm" oninput="opRefresh(this.closest('.order-payment'))">
                 <button type="button" onclick="opRemoveRow(this)" aria-label="Remove payment row" class="text-red-500 hover:text-red-700 px-2"><i class="fas fa-times"></i></button>
