@@ -7,12 +7,11 @@ use Closure;
 use Illuminate\Http\Request;
 
 /**
- * Keeps the Orders module on the Mikocheni Head Quarters branch.
+ * Guards access to the Orders module.
  *
  * The web side reads the signed-in Laravel user; the API side reads the user
  * row that EnsureStaffSessionApi resolved from the X-Staff-Session token on
- * this very request. Super Admin is exempt so its company-wide monitor keeps
- * working from every role's module.
+ * this very request. Super Admin keeps its own company-wide orders view.
  */
 class EnsureOrderModuleAccess
 {
@@ -35,7 +34,7 @@ class EnsureOrderModuleAccess
             return $next($request);
         }
 
-        $message = 'The Orders module is only available to MIKOCHENI BRANCH HQ.';
+        $message = 'The Orders module is not available for this account.';
 
         if ($request->expectsJson()) {
             return response()->json([

@@ -391,7 +391,7 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
         Route::delete('/sales/{sale}', [SalesController::class, 'destroySale'])->name('sales.destroy');
         Route::get('/sales/{sale}', [SalesController::class, 'show'])->name('sales.show');
 
-        // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
+        // Orders module (Super Admin keeps the separate company-wide view).
         Route::middleware('orders.branch')->group(function () {
             Route::get('/orders', [App\Http\Controllers\BranchAdmin\OrderController::class, 'index'])->name('orders.index');
             Route::get('/orders/{order}', [App\Http\Controllers\BranchAdmin\OrderController::class, 'show'])->name('orders.show');
@@ -482,7 +482,7 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
             Route::get('/product-performance', [$cashierReports, 'productPerformance'])->name('product-performance');
         });
 
-        // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
+        // Orders module (Super Admin keeps the separate company-wide view).
         Route::middleware('orders.branch')->group(function () {
             Route::get('/orders', [App\Http\Controllers\Cashier\OrderController::class, 'index'])->name('orders.index');
             Route::get('/orders/{order}', [App\Http\Controllers\Cashier\OrderController::class, 'show'])->name('orders.show');
@@ -512,7 +512,7 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
         Route::delete('/sales/{sale}', [$selSale, 'destroySale'])->name('sales.destroy');
         Route::get('/sales/{sale}', [$selSale, 'show'])->name('sales.show');
 
-        // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
+        // Orders module (Super Admin keeps the separate company-wide view).
         Route::middleware('orders.branch')->group(function () use ($selOrder) {
             Route::get('/orders', [$selOrder, 'index'])->name('orders.index');
             Route::get('/orders/{order}', [$selOrder, 'show'])->name('orders.show');
@@ -555,7 +555,7 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
         Route::delete('/sales/{sale}', [App\Http\Controllers\CustomerCare\SalesController::class, 'destroySale'])->name('sales.destroy');
         Route::get('/sales/{sale}', [App\Http\Controllers\CustomerCare\SalesController::class, 'show'])->name('sales.show');
 
-        // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
+        // Orders module (Super Admin keeps the separate company-wide view).
         Route::middleware('orders.branch')->group(function () {
             Route::get('/orders', [App\Http\Controllers\CustomerCare\OrderController::class, 'index'])->name('orders.index');
             Route::get('/orders/{order}', [App\Http\Controllers\CustomerCare\OrderController::class, 'show'])->name('orders.show');
@@ -750,7 +750,7 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
         Route::delete('/sales/{sale}', [$smSales, 'destroySale'])->name('sales.destroy');
         Route::get('/sales/{sale}', [$smSales, 'show'])->name('sales.show');
 
-        // Orders — Mikocheni HQ only (Super Admin keeps the company-wide view).
+        // Orders module (Super Admin keeps the separate company-wide view).
         $smOrder = App\Http\Controllers\StockManager\OrderController::class;
         Route::middleware('orders.branch')->group(function () use ($smOrder) {
             Route::get('/orders', [$smOrder, 'index'])->name('orders.index');

@@ -46,12 +46,11 @@ class BranchAccess
     }
 
     /**
-     * The Orders module belongs to the Mikocheni Head Quarters branch alone.
+     * Orders module access for branch accounts.
      *
-     * Super Admin keeps the company-wide view in every role's module, so it is
-     * exempt. Everyone else — including a brand-new branch — gets orders only
-     * when their own branch is the HQ row (id 10). Keyed on the id, like the
-     * other HQ capabilities, so renaming the branch does not revoke it.
+     * Super Admin keeps its own company-wide orders view (separate routes/UI),
+     * so it is left unchanged here. Branch staff accounts can access the
+     * Orders module for their own branch.
      */
     public static function canAccessOrders(?int $branchId, ?string $role = null): bool
     {
@@ -59,7 +58,7 @@ class BranchAccess
             return true;
         }
 
-        return $branchId !== null && $branchId === self::HEAD_QUARTERS_ID;
+        return $branchId !== null;
     }
 
     /** The same comparison the scopes use, so a guard cannot disagree with them. */
