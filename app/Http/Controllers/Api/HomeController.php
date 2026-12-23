@@ -28,7 +28,7 @@ class HomeController extends Controller
     public function index()
     {
         $categoryImages = [];
-        foreach (['male', 'female', 'unisex', 'accessories'] as $cat) {
+        foreach (['male', 'female', 'unisex', 'topwear', 'accessories'] as $cat) {
             $categoryImages[$cat] = [];
         }
 
@@ -66,13 +66,15 @@ class HomeController extends Controller
                 'order' => 'created_at.desc',
             ]));
             foreach ($categoryProducts as $p) {
-                $cat = strtolower(trim($p['sex_category'] ?? ''));
-                if (! isset($categoryImages[$cat])) {
-                    continue;
-                }
-                foreach ($p['images'] ?? [] as $img) {
-                    if (! empty($img['image_url'])) {
-                        $categoryImages[$cat][] = $img['image_url'];
+                $cats = array_filter(array_map('trim', explode(',', strtolower((string) ($p['sex_category'] ?? '')))));
+                foreach ($cats as $cat) {
+                    if (! isset($categoryImages[$cat])) {
+                        continue;
+                    }
+                    foreach ($p['images'] ?? [] as $img) {
+                        if (! empty($img['image_url'])) {
+                            $categoryImages[$cat][] = $img['image_url'];
+                        }
                     }
                 }
             }

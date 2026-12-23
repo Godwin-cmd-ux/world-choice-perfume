@@ -102,12 +102,21 @@ class ProductController extends Controller
 
         $canManageUnitCosts = ProductCostService::canManageUnitCosts();
 
+        // Normalize sex_category to support multiple selections.
+        $sexCategoryInput = $request->input('sex_category');
+        if (is_string($sexCategoryInput)) {
+            $sexCategoryInput = $sexCategoryInput !== '' ? array_map('trim', explode(',', $sexCategoryInput)) : [];
+        }
+        $sexCategoryInput = is_array($sexCategoryInput) ? array_values(array_filter($sexCategoryInput, fn ($v) => $v !== null && $v !== '')) : [];
+        $request->merge(['sex_category' => $sexCategoryInput ?: null]);
+
         $rules = [
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
             'category' => 'required|in:Oil Fragrance,Brand Perfume',
-            'sex_category' => 'nullable|in:male,female,unisex,accessories',
+            'sex_category' => 'nullable|array',
+            'sex_category.*' => 'in:male,female,unisex,topwear,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
             'selling_price' => 'nullable|numeric|min:0',
             'images.*' => 'nullable|image|max:51200',
@@ -128,12 +137,14 @@ class ProductController extends Controller
         // SupabaseService writes to the same products table in both modes.
         // There is no second Eloquent copy to keep in sync: the old mirror here
         // created a second, visible product row on the live site.
+        $sexCategory = !empty($validated['sex_category']) ? implode(',', $validated['sex_category']) : null;
+
         $product = $this->supabase->insert('products', [
             'name' => $validated['name'],
             'description' => $validated['description'] ?? null,
             'brand' => $validated['brand'] ?? null,
             'category' => $category,
-            'sex_category' => $validated['sex_category'] ?? null,
+            'sex_category' => $sexCategory,
             'fundamental_ingredient' => $validated['fundamental_ingredient'] ?? null,
             'is_active' => true,
             'created_at' => now()->toIso8601String(),
@@ -219,12 +230,21 @@ class ProductController extends Controller
 
         $canManageUnitCosts = ProductCostService::canManageUnitCosts();
 
+        // Normalize sex_category to support multiple selections.
+        $sexCategoryInput = $request->input('sex_category');
+        if (is_string($sexCategoryInput)) {
+            $sexCategoryInput = $sexCategoryInput !== '' ? array_map('trim', explode(',', $sexCategoryInput)) : [];
+        }
+        $sexCategoryInput = is_array($sexCategoryInput) ? array_values(array_filter($sexCategoryInput, fn ($v) => $v !== null && $v !== '')) : [];
+        $request->merge(['sex_category' => $sexCategoryInput ?: null]);
+
         $rules = [
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
             'category' => 'required|in:Oil Fragrance,Brand Perfume',
-            'sex_category' => 'nullable|in:male,female,unisex,accessories',
+            'sex_category' => 'nullable|array',
+            'sex_category.*' => 'in:male,female,unisex,topwear,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
             'selling_price' => 'nullable|numeric|min:0',
             'is_active' => 'boolean',
@@ -241,6 +261,7 @@ class ProductController extends Controller
 
         $validated['is_active'] = $request->boolean('is_active');
         $validated['updated_at'] = now()->toIso8601String();
+        $validated['sex_category'] = !empty($validated['sex_category']) ? implode(',', $validated['sex_category']) : null;
 
         // Only persist the product's own data columns — prices live on the
         // product_costs row, and file uploads/timestamps are not columns.

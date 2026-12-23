@@ -315,11 +315,17 @@ class ProductController extends Controller
             });
         }
 
-        // Sex category filter (male, female, unisex, accessories)
+        // Sex category filter (male, female, unisex, topwear, accessories)
         if ($request->sex_category) {
             $sexCategory = $request->sex_category;
             $stockCollection = $stockCollection->filter(function ($item) use ($sexCategory) {
-                return ($item['product']['sex_category'] ?? null) === $sexCategory;
+                $value = $item['product']['sex_category'] ?? null;
+                if (! $value) {
+                    return false;
+                }
+                $categories = array_map('trim', explode(',', (string) $value));
+
+                return in_array($sexCategory, $categories, true);
             });
         }
 

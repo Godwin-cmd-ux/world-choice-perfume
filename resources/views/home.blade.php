@@ -139,7 +139,7 @@
             <p class="text-gray-400 max-w-2xl mx-auto">From bold masculine scents to elegant feminine fragrances and everything in between.</p>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 scroll-hidden">
+        <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-6 scroll-hidden">
             <a href="{{ route('customer.products.index', ['sex_category' => 'male']) }}" class="group relative h-52 sm:h-80 rounded-2xl overflow-hidden bg-dark-800 border border-dark-600 card-hover">
                 @if($categoryImages['male']->count())
                     <div class="cat-slideshow absolute inset-0">
@@ -222,6 +222,28 @@
                     </div>
                     <h3 class="font-display text-sm sm:text-xl font-bold text-white mb-1">Accessories</h3>
                     <p class="text-[11px] sm:text-sm text-gray-400">Bottles & more</p>
+                    <div class="mt-2 sm:mt-3 flex items-center gap-2 text-gold-400 text-xs sm:text-sm font-medium group-hover:gap-3 transition-all">
+                        Explore <i class="fas fa-arrow-right text-xs"></i>
+                    </div>
+                </div>
+            </a>
+
+            <a href="{{ route('customer.products.index', ['sex_category' => 'topwear']) }}" class="group relative h-52 sm:h-80 rounded-2xl overflow-hidden bg-dark-800 border border-dark-600 card-hover">
+                @if(($categoryImages['topwear'] ?? collect())->count())
+                    <div class="cat-slideshow absolute inset-0">
+                        @foreach($categoryImages['topwear'] as $imgUrl)
+                            <img src="{{ $imgUrl }}" alt="Topwear" loading="lazy" decoding="async" class="cat-slide">
+                        @endforeach
+                    </div>
+                @endif
+                <div class="absolute inset-0 bg-gradient-to-t from-dark-900 via-dark-900/60 to-transparent z-10"></div>
+                <div class="absolute inset-0 bg-gradient-to-br from-amber-900/20 to-dark-800"></div>
+                <div class="absolute bottom-0 left-0 right-0 p-4 sm:p-6 z-20">
+                    <div class="w-9 h-9 sm:w-12 sm:h-12 rounded-xl bg-amber-500/10 flex items-center justify-center mb-3 sm:mb-4">
+                            <i class="fas fa-tshirt text-amber-400 text-base sm:text-xl"></i>
+                    </div>
+                    <h3 class="font-display text-sm sm:text-xl font-bold text-white mb-1">Topwear</h3>
+                    <p class="text-[11px] sm:text-sm text-gray-400">Style that speaks</p>
                     <div class="mt-2 sm:mt-3 flex items-center gap-2 text-gold-400 text-xs sm:text-sm font-medium group-hover:gap-3 transition-all">
                         Explore <i class="fas fa-arrow-right text-xs"></i>
                     </div>

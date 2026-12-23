@@ -33,6 +33,7 @@ const SEX_OPTIONS = [
   { value: 'male', label: "Men's" },
   { value: 'female', label: "Women's" },
   { value: 'unisex', label: 'Unisex' },
+  { value: 'topwear', label: 'Topwear' },
   { value: 'accessories', label: 'Accessories' },
 ];
 

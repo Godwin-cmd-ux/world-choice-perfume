@@ -66,7 +66,11 @@
                         </td>
                         <td class="px-4">
                             @if($product->sex_category)
-                                <span class="px-2 py-1 rounded-full text-xs bg-emerald-100 text-emerald-700 capitalize">{{ $product->sex_category }}</span>
+                                <div class="flex flex-wrap gap-1">
+                                    @foreach(array_filter(array_map('trim', explode(',', $product->sex_category))) as $cat)
+                                        <span class="px-2 py-1 rounded-full text-xs bg-emerald-100 text-emerald-700 capitalize">{{ $cat }}</span>
+                                    @endforeach
+                                </div>
                             @else
                                 <span class="text-gray-400">-</span>
                             @endif

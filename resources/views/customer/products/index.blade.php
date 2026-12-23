@@ -104,7 +104,7 @@
             <!-- Sidebar Filters -->
             <aside class="w-full lg:w-72 flex-shrink-0">
                 @php
-                    $sexOptions = ['male' => 'Male', 'female' => 'Female', 'unisex' => 'Unisex', 'accessories' => 'Accessories'];
+                    $sexOptions = ['male' => 'Male', 'female' => 'Female', 'unisex' => 'Unisex', 'topwear' => 'Topwear', 'accessories' => 'Accessories'];
                     $typeOptions = ['Oil Fragrance' => 'Oil Fragrance', 'Brand Perfume' => 'Brand Perfume'];
                     $scentOptions = ['Floral', 'Fresh/Citrus', 'Wood', 'Amber/Spicy', 'Fruity', 'Oud', 'Gourmand', 'Aromatic'];
                 @endphp

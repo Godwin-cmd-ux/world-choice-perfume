@@ -83,16 +83,27 @@
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Sex Category</label>
-                    <select name="sex_category"
-                        class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 @error('sex_category') border-red-500 @enderror">
-                        <option value="">Select a category</option>
-                        @foreach(['male' => 'Male', 'female' => 'Female', 'unisex' => 'Unisex', 'accessories' => 'Accessories'] as $value => $label)
-                            <option value="{{ $value }}" {{ old('sex_category', $product->sex_category) === $value ? 'selected' : '' }}>{{ $label }}</option>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
+                    @php
+                        $selectedCategories = old('sex_category');
+                        if (is_null($selectedCategories)) {
+                            $selectedCategories = array_filter(array_map('trim', explode(',', (string) ($product->sex_category ?? ''))));
+                        }
+                        $selectedCategories = (array) $selectedCategories;
+                    @endphp
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
+                        @foreach(['male' => 'Male', 'female' => 'Female', 'unisex' => 'Unisex', 'topwear' => 'Topwear', 'accessories' => 'Accessories'] as $value => $label)
+                            <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                                <input type="checkbox" name="sex_category[]" value="{{ $value }}"
+                                    {{ in_array($value, $selectedCategories) ? 'checked' : '' }}
+                                    class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500">
+                                <span>{{ $label }}</span>
+                            </label>
                         @endforeach
-                    </select>
-                    <p class="text-[11px] text-gray-400 mt-1">Helps customers filter products on the website shop.</p>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-1">Select one or more categories. Helps customers filter products on the website shop.</p>
                     @error('sex_category') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                    @error('sex_category.*') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
