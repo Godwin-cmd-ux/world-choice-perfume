@@ -104,6 +104,7 @@ class ReportController extends Controller
     {
         return [
             'routePrefix' => 'cashier.reports',
+            'saleShowRoutePrefix' => 'cashier.sales',
             'showCashierBanner' => true,
             'inCrossBranch' => $this->scope->inCrossBranchMode(),
             'activeBranchName' => $this->scope->activeBranchName(),

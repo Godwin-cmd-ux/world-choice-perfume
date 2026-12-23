@@ -107,6 +107,7 @@ class ReportController extends Controller
     {
         return [
             'routePrefix' => 'branch-admin.reports',
+            'saleShowRoutePrefix' => 'branch-admin.sales',
             'showCashierBanner' => false,
             'branchName' => $this->branchReports->branchName($this->branchId()),
         ];

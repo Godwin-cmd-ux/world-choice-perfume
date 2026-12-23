@@ -90,6 +90,7 @@
                             <th class="text-right px-4">Items</th>
                             <th class="text-right px-4">Total</th>
                             <th class="text-left px-4">Time</th>
+                            <th class="text-center px-4">View</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -105,9 +106,12 @@
                                 <td class="px-4 text-right text-gray-500">{{ $sale->items_count ?? 0 }}</td>
                                 <td class="px-4 text-right font-medium text-green-700">TZS {{ number_format($sale->total ?? 0) }}</td>
                                 <td class="px-4 text-gray-500 text-xs">{{ $sale->created_at ? \Carbon\Carbon::parse($sale->created_at)->setTimezone('Africa/Dar_es_Salaam')->format('H:i') : '—' }}</td>
+                                <td class="px-4 text-center">
+                                    <a href="{{ route('super-admin.sales.show', $sale->id) }}" class="text-blue-600 hover:text-blue-800" title="View sale details"><i class="fas fa-eye"></i></a>
+                                </td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="py-6 text-center text-gray-400">No sales for this branch on this day</td></tr>
+                            <tr><td colspan="6" class="py-6 text-center text-gray-400">No sales for this branch on this day</td></tr>
                         @endforelse
                     </tbody>
                 </table>
