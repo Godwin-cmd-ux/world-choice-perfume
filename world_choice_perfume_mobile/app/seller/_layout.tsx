@@ -51,6 +51,7 @@ export default function SellerLayout() {
       <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
       <Stack.Screen name="sale-new" />
       <Stack.Screen name="sale-detail" />
+      <Stack.Screen name="sale-pay" />
     </Stack>
       <SellerSidebar />
     </View>

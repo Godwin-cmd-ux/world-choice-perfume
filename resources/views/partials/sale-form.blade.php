@@ -26,6 +26,7 @@
     @csrf
     <input type="hidden" name="customer_id" id="customer_id" value="">
     <input type="hidden" name="sale_type" id="sale_type" value="retail">
+    <input type="hidden" name="create_bill" id="create_bill" value="0">
     @include('partials.sale-draft-fields', ['draft' => $draft ?? null])
 
     {{-- Progress rail. Later steps unlock one at a time; finished ones stay
@@ -209,14 +210,23 @@
             </div>
         </div>
 
-        <div class="mt-4 flex items-center justify-between gap-2">
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
             <button type="button" onclick="goToStep(3)" class="px-4 py-2.5 rounded-lg bg-gray-100 text-gray-600 text-sm font-semibold hover:bg-gray-200 transition">
                 <i class="fas fa-arrow-left mr-1"></i> Back
             </button>
-            <button type="submit" style="background-color: #F89A1E;" class="px-6 py-2.5 rounded-lg text-white text-sm font-semibold hover:opacity-90 transition" id="submitBtn">
-                <i class="fas fa-check-circle mr-1"></i> Complete Sale
-            </button>
+            <div class="flex flex-wrap items-center gap-2 ml-auto">
+                {{-- CREATE BILL is offered only when the selected customer is a
+                     Loyal Customer (the server re-checks the classification).
+                     It completes the sale with a PENDING invoice, no payment. --}}
+                <button type="button" id="createBillBtn" class="hidden px-5 py-2.5 rounded-lg border-2 border-amber-600 text-amber-700 text-sm font-semibold hover:bg-amber-50 transition" onclick="submitCreditBill()">
+                    <i class="fas fa-file-invoice mr-1"></i> Create Bill
+                </button>
+                <button type="submit" style="background-color: #F89A1E;" class="px-6 py-2.5 rounded-lg text-white text-sm font-semibold hover:opacity-90 transition" id="submitBtn" onclick="preparePaidSale()">
+                    <i class="fas fa-check-circle mr-1"></i> Complete Sale
+                </button>
+            </div>
         </div>
+        <p id="createBillHint" class="hidden mt-2 text-xs text-amber-700"><i class="fas fa-star mr-1"></i> Loyal Customer — you can create a credit bill and collect the payment later.</p>
     </section>
 </form>
 

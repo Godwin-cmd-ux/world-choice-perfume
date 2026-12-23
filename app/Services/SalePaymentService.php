@@ -73,17 +73,31 @@ class SalePaymentService
         }
 
         $parts = [];
+        $lines = [];
         $totalPaid = 0.0;
         foreach ($payments as $p) {
             $methodLabel = self::methodLabel((string) $p['method']);
             if ($mode === 'multi') {
                 $amount = (float) ($p['amount'] ?? 0);
                 $parts[] = $methodLabel . ' ' . number_format($amount);
+                $lines[] = [
+                    'method' => (string) $p['method'],
+                    'amount' => $amount,
+                    'reference' => isset($p['reference']) && trim((string) $p['reference']) !== '' ? trim((string) $p['reference']) : null,
+                ];
                 $totalPaid += $amount;
             } else {
                 $parts[] = $methodLabel . ' ' . number_format($amountDue);
                 $totalPaid = $amountDue;
             }
+        }
+
+        if ($mode !== 'multi') {
+            $lines = [[
+                'method' => (string) ($payments[0]['method'] ?? 'cash'),
+                'amount' => $amountDue,
+                'reference' => isset($payments[0]['reference']) && trim((string) $payments[0]['reference']) !== '' ? trim((string) $payments[0]['reference']) : null,
+            ]];
         }
 
         return [
@@ -92,6 +106,7 @@ class SalePaymentService
             'payment_summary' => implode(', ', $parts),
             'primary_method' => (string) ($payments[0]['method'] ?? 'cash'),
             'parts' => $parts,
+            'lines' => $lines,
             'total_paid' => $totalPaid,
         ];
     }

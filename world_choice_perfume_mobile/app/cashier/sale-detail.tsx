@@ -1,11 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useSyncExternalStore, useState } from 'react';
 import { View } from 'react-native';
 import { Banner } from '../../components/authkit';
 import { AdminPage, BusyOverlay, DataCard, GroupLabel, KV, useAsyncData } from '../../components/adminkit';
 import { InvoiceButton } from '../../components/InvoiceButton';
+import { InvoicePayButton } from '../../components/InvoicePayButton';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { fetchCashierSale } from '../../lib/cashierApi';
+import { cashierMonitor } from '../../lib/cashierMonitor';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import { staffSession } from '../../lib/staffSession';
 import { CASHIER_ACCENT } from '../../lib/theme';
@@ -20,6 +22,7 @@ export default function CashierSaleDetail() {
   const { id, notice } = useLocalSearchParams<{ id: string; notice?: string }>();
   const { data, error, loading, sessionExpired, reload } = useAsyncData(() => fetchCashierSale(id!), [id]);
   const [refreshing, setRefreshing] = useState(false);
+  const monitor = useSyncExternalStore(cashierMonitor.subscribe, cashierMonitor.get, cashierMonitor.get);
 
   if (sessionExpired) {
     staffSession.clear();
@@ -28,6 +31,7 @@ export default function CashierSaleDetail() {
   }
 
   const sale = data?.sale;
+  const due = sale ? Number(sale.balance ?? (sale.payment_status === 'paid' ? 0 : sale.total ?? 0)) : 0;
   const items = (sale?.items ?? []) as {
     id?: number | string;
     quantity?: number;
@@ -74,10 +78,19 @@ export default function CashierSaleDetail() {
               <KV label="Cashier" value={sale.cashier?.name ?? null} />
               <KV label="Branch" value={sale.branch?.name ?? null} />
               <KV label="Payment status" value={sale.payment_status ?? null} />
+              <KV label="Paid" value={formatMoney(sale.amount_paid ?? 0)} tone="success" />
+              <KV label="Balance" value={formatMoney(due)} tone={due > 0.005 ? 'warning' : 'success'} />
             </View>
           </DataCard>
 
           {sale?.id != null ? <InvoiceButton rolePrefix="cashier" kind="sales" id={sale.id} /> : null}
+          {sale?.id != null && !monitor && due > 0.005 ? (
+            <InvoicePayButton
+              balance={due}
+              accent={CASHIER_ACCENT.main}
+              onPress={() => router.push({ pathname: '/cashier/sale-pay', params: { id: String(sale.id) } })}
+            />
+          ) : null}
 
           <GroupLabel>Items</GroupLabel>
           {items.length === 0 ? (

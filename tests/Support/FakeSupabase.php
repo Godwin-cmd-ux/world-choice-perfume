@@ -30,6 +30,9 @@ class FakeSupabase extends SupabaseService
     /** When true, the next sale_items insertMany fails. */
     public bool $failNextSaleItemsInsert = false;
 
+    /** When true, the next invoice_payments insert fails. */
+    public bool $failNextInvoicePaymentInsert = false;
+
     public ?string $lastError = null;
 
     public int $nextId = 1000;
@@ -92,6 +95,13 @@ class FakeSupabase extends SupabaseService
     {
         $row = (array) $data;
         $this->writes[] = ['table' => $table, 'method' => 'insert', 'data' => $row];
+
+        if ($table === 'invoice_payments' && $this->failNextInvoicePaymentInsert) {
+            $this->failNextInvoicePaymentInsert = false;
+            $this->lastError = 'invoice_payments insert failed';
+
+            return null;
+        }
 
         if ($table === 'sales' && $this->refuseNextSaleInsert) {
             $this->refuseNextSaleInsert = false;

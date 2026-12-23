@@ -68,6 +68,8 @@ export interface BaSale {
   id: number | string;
   sale_number?: string | null;
   total?: number | null;
+  amount_paid?: number | null;
+  balance?: number | null;
   subtotal?: number | null;
   payment_method?: string | null;
   payment_summary?: string | null;
@@ -152,8 +154,9 @@ export interface BaSaleFields {
   customer_id?: number | string | null;
   customer_name?: string;
   customer_phone?: string;
-  payment_mode: 'single' | 'multi';
-  payments: { method: 'cash' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
+  payment_mode?: 'single' | 'multi';
+  payments?: { method: 'cash' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
+  create_bill?: boolean;
   items: BaSaleItemInput[];
   empty_bottles?: BaEmptyBottleLine[];
   sale_type: 'retail' | 'wholesale';

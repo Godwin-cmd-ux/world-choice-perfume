@@ -149,7 +149,7 @@ class InvoiceSystemTest extends TestCase
 
         $this->assertSame('+255 710 603 637', $business['phone']);
         $this->assertSame('info@worldchoiceperfume.com', $business['email']);
-        $this->assertSame('World Choice Perfumes', $business['name']);
+        $this->assertSame('WORLD CHOICE PERFUME', $business['name'], 'the official company name is singular');
         $this->assertFileExists(public_path('our_logo.jpeg'));
     }
 

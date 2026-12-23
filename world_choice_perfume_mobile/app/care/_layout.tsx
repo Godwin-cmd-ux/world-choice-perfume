@@ -55,6 +55,7 @@ export default function CareLayout() {
         <Stack.Screen name="order-detail" />
         <Stack.Screen name="sale-new" />
         <Stack.Screen name="sale-detail" />
+        <Stack.Screen name="sale-pay" />
         <Stack.Screen name="inquiries" />
         <Stack.Screen name="news" />
         <Stack.Screen name="news-form" />

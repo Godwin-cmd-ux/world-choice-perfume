@@ -46,6 +46,7 @@ export default function SmSaleNew() {
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [createBill, setCreateBill] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'single' | 'multi'>('single');
   const [method, setMethod] = useState<'cash' | 'bank_transfer' | 'mobile_payment'>('cash');
   const [cashAmount, setCashAmount] = useState('');
@@ -130,19 +131,20 @@ export default function SmSaleNew() {
     return sum + Number(l.quantity || 0) * price;
   }, 0);
 
-  const payments: SmSaleFields['payments'] =
+  const payments: NonNullable<SmSaleFields['payments']> =
     paymentMode === 'multi'
       ? ([
           cashAmount ? { method: 'cash', amount: Number(cashAmount) } : null,
           bankAmount ? { method: 'bank_transfer', amount: Number(bankAmount) } : null,
           mobileAmount ? { method: 'mobile_payment', amount: Number(mobileAmount) } : null,
-        ].filter(Boolean) as SmSaleFields['payments'])
+        ].filter(Boolean) as NonNullable<SmSaleFields['payments']>)
       : [{ method }];
 
   const paymentTotal = payments.reduce((sum, p) => sum + Number(p.amount ?? (paymentMode === 'single' ? subtotal : 0)), 0);
 
   const canSubmit =
-    lines.length > 0 && payments.length > 0 && (paymentMode === 'single' || Math.abs(paymentTotal - subtotal) < 0.01);
+    lines.length > 0 &&
+    (createBill ? customerPhone.trim().length > 0 : payments.length > 0 && (paymentMode === 'single' || Math.abs(paymentTotal - subtotal) < 0.01));
 
   // Forward moves are one step at a time; going back is always free.
   const goToStep = (next: number) => {
@@ -190,8 +192,7 @@ export default function SmSaleNew() {
       const fields: SmSaleFields = {
         customer_name: customerName || undefined,
         customer_phone: customerPhone || undefined,
-        payment_mode: paymentMode,
-        payments,
+        ...(createBill ? { create_bill: true } : { payment_mode: paymentMode, payments }),
         sale_type: saleType,
         items: lines.map((l) => ({
           product_id: l.product_id,
@@ -374,6 +375,21 @@ export default function SmSaleNew() {
             <>
               <GroupLabel>Payment</GroupLabel>
           <ChipRow>
+            <Chip label="Pay now" active={!createBill} onPress={() => setCreateBill(false)} />
+            <Chip label="Create bill" active={createBill} onPress={() => setCreateBill(true)} />
+          </ChipRow>
+          {createBill ? (
+            <>
+              <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
+                Credit bill — no payment is collected now. Only a Loyal Customer can be billed; enter their name and phone on the Customer step.
+              </Text>
+              {!customerPhone.trim() ? (
+                <Banner kind="error" message="Enter the Loyal Customer's phone on the Customer step to create a bill." />
+              ) : null}
+            </>
+          ) : (
+            <>
+          <ChipRow>
             <Chip label="Single payment" active={paymentMode === 'single'} onPress={() => setPaymentMode('single')} />
             <Chip label="Split payments" active={paymentMode === 'multi'} onPress={() => setPaymentMode('multi')} />
           </ChipRow>
@@ -393,6 +409,8 @@ export default function SmSaleNew() {
               ) : null}
             </>
           )}
+            </>
+          )}
 
           <StatGrid>
             <StatTile label="Lines" value={lines.length} />
@@ -405,7 +423,7 @@ export default function SmSaleNew() {
                 disabled={!canSubmit}
                 accessibilityRole="button"
               >
-                <Text style={styles.submitText}>Complete sale</Text>
+                <Text style={styles.submitText}>{createBill ? 'Create bill' : 'Complete sale'}</Text>
               </Pressable>
               <StepFooter onBack={() => goToStep(2)} />
             </>

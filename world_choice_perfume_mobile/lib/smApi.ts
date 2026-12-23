@@ -631,9 +631,12 @@ export interface SmSale {
   id: number | string;
   sale_number?: string | null;
   total?: number | null;
+  amount_paid?: number | null;
+  balance?: number | null;
   subtotal?: number | null;
   payment_method?: string | null;
   payment_summary?: string | null;
+  payment_status?: string | null;
   sale_type?: string | null;
   created_at?: string | null;
   customer?: { id?: number | string; name?: string | null; phone?: string | null } | null;
@@ -698,8 +701,9 @@ export interface SmSaleItemInput {
 export interface SmSaleFields {
   customer_name?: string;
   customer_phone?: string;
-  payment_mode: 'single' | 'multi';
-  payments: { method: 'cash' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
+  payment_mode?: 'single' | 'multi';
+  payments?: { method: 'cash' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
+  create_bill?: boolean;
   items: SmSaleItemInput[];
   sale_type: 'retail' | 'wholesale';
 }

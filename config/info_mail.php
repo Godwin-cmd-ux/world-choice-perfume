@@ -22,7 +22,8 @@ return [
 
     'address' => env('INFO_MAIL_ADDRESS', 'info@worldchoiceperfume.com'),
 
-    'name' => env('INFO_MAIL_NAME', 'World Choice Perfumes'),
+    // Official company name: singular, no trailing S.
+    'name' => env('INFO_MAIL_NAME', 'World Choice Perfume'),
 
     // The address the mail provider must POST to. Pinned to the public domain
     // rather than APP_URL, which on Render is the internal onrender.com host.

@@ -151,7 +151,15 @@ Route::get('/api/customers/search', function (Request $request) {
         return response()->json([]);
     }
 
-    return response()->json(app(CustomerService::class)->search($q, 10));
+    $rows = app(CustomerService::class)->search($q, 10);
+    $payments = new \App\Services\Invoices\InvoicePaymentService(app(\App\Services\SupabaseService::class));
+
+    // Each result says whether this customer is a Loyal Customer so the sale
+    // form can offer CREATE BILL only for them. The backend re-checks it.
+    return response()->json(array_map(function ($row) use ($payments) {
+        $row['is_loyal'] = $payments->isLoyalCustomer($row['id'] ?? 0);
+        return $row;
+    }, is_array($rows) ? $rows : []));
 })->name('api.customers.search');
 
 // Create a customer, or return the one already holding this phone number.
@@ -180,6 +188,11 @@ Route::post('/api/customers', function (Request $request) {
         return response()->json([
             'message' => 'Could not save the customer. Please try again.',
         ], 500);
+    }
+
+    $payments = new \App\Services\Invoices\InvoicePaymentService(app(\App\Services\SupabaseService::class));
+    if (is_array($result['customer'])) {
+        $result['customer']['is_loyal'] = $payments->isLoyalCustomer($result['customer']['id'] ?? 0);
     }
 
     return response()->json([
@@ -260,6 +273,10 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
     // the signed-in role against the transaction before anything is rendered.
     Route::get('/invoices/sales/{sale}', [App\Http\Controllers\InvoiceController::class, 'sale'])->name('invoices.sales');
     Route::get('/invoices/orders/{order}', [App\Http\Controllers\InvoiceController::class, 'order'])->name('invoices.orders');
+
+    // PAY INVOICE — record a single or split payment against an invoice.
+    Route::get('/invoices/sales/{sale}/pay', [App\Http\Controllers\InvoicePaymentController::class, 'show'])->name('invoices.sales.pay');
+    Route::post('/invoices/sales/{sale}/pay', [App\Http\Controllers\InvoicePaymentController::class, 'store'])->name('invoices.sales.pay.store');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');

@@ -76,7 +76,8 @@ class StockManagerVarietySaleTest extends TestCase
 
     private function fakeSupabase(): void
     {
-        Http::fake(function (Request $request) {
+        $invoicePayments = [];
+        Http::fake(function (Request $request) use (&$invoicePayments) {
             $url = $request->url();
             $method = $request->method();
             parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
@@ -89,11 +90,27 @@ class StockManagerVarietySaleTest extends TestCase
                     return Http::response([array_merge((array) $body, ['id' => 900])], 201);
                 }
 
+                if (str_contains($url, '/rest/v1/invoice_payments')) {
+                    $rows = isset($body[0]) ? $body : [$body];
+                    $saved = [];
+                    foreach ($rows as $row) {
+                        $row = array_merge((array) $row, ['id' => count($invoicePayments) + 901]);
+                        $invoicePayments[] = $row;
+                        $saved[] = $row;
+                    }
+
+                    return Http::response($saved, 201);
+                }
+
                 return Http::response([], 201);
             }
 
             if ($method === 'PATCH' || $method === 'DELETE') {
                 return Http::response([], 200);
+            }
+
+            if (str_contains($url, '/rest/v1/invoice_payments')) {
+                return Http::response($invoicePayments, 200);
             }
 
             if (str_contains($url, '/rest/v1/branch_stock_varieties')) {

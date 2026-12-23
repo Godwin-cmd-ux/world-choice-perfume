@@ -368,6 +368,8 @@ Route::middleware(EnsureStaffSessionApi::class.':stock_manager')->prefix('sm')->
     Route::post('/sales', [SmSalesController::class, 'store']);
     Route::get('/sales/{sale}', [SmSalesController::class, 'show']);
     Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
+    Route::get('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'show']);
+    Route::post('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'store']);
 
     // Orders module (Super Admin keeps the separate company-wide view).
     Route::middleware('orders.branch')->group(function () {
@@ -431,6 +433,8 @@ Route::middleware(EnsureStaffSessionApi::class.':customer_care')->prefix('care')
     Route::post('/sales', [CcSalesController::class, 'store']);
     Route::get('/sales/{sale}', [CcSalesController::class, 'show']);
     Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
+    Route::get('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'show']);
+    Route::post('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'store']);
 
     // Orders module (Super Admin keeps the separate company-wide view).
     Route::middleware('orders.branch')->group(function () {
@@ -503,6 +507,8 @@ Route::middleware(EnsureStaffSessionApi::class.':branch_admin')->prefix('ba')->g
     Route::post('/sales', [BaSalesController::class, 'store']);
     Route::get('/sales/{sale}', [BaSalesController::class, 'show']);
     Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
+    Route::get('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'show']);
+    Route::post('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'store']);
 
     // Orders module (Super Admin keeps the separate company-wide view).
     Route::middleware('orders.branch')->group(function () {
@@ -559,6 +565,8 @@ Route::middleware(EnsureStaffSessionApi::class.':seller')->prefix('seller')->gro
     Route::post('/sales', [SeSalesController::class, 'store']);
     Route::get('/sales/{sale}', [SeSalesController::class, 'show']);
     Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
+    Route::get('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'show']);
+    Route::post('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'store']);
 
     // Orders module (Super Admin keeps the separate company-wide view).
     Route::middleware('orders.branch')->group(function () {
@@ -608,6 +616,8 @@ Route::middleware(EnsureStaffSessionApi::class.':cashier,super_admin')->prefix('
     Route::post('/sales', [CaSalesController::class, 'store']);
     Route::get('/sales/{sale}', [CaSalesController::class, 'show']);
     Route::get('/sales/{sale}/invoice', [\App\Http\Controllers\Api\InvoiceApiController::class, 'sale']);
+    Route::get('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'show']);
+    Route::post('/sales/{sale}/pay', [\App\Http\Controllers\InvoicePaymentController::class, 'store']);
 
     // Expenses — the only role that commits them.
     Route::get('/expenses', [CaExpenseController::class, 'index']);

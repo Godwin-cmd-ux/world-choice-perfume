@@ -41,9 +41,16 @@ class SaleController extends Controller
         $activeBranchId = $this->scope->activeBranchId();
 
         $today = BusinessDay::now()->toDateString();
-        $showAll = $request->boolean('all');
+        $statusFilter = (string) $request->query('payment_status', 'all');
+        if (!in_array($statusFilter, ['all', 'paid', 'pending', 'partially_paid'], true)) {
+            $statusFilter = 'all';
+        }
+        $search = trim((string) $request->query('q', ''));
         $hasFrom = $request->filled('date_from');
         $hasTo = $request->filled('date_to');
+        // A payment-status filter or a search looks across the whole history
+        // unless a date was picked, so pending invoices stay visible.
+        $showAll = $request->boolean('all') || (!$hasFrom && !$hasTo && ($statusFilter !== 'all' || $search !== ''));
 
         // One picked calendar date means that whole day; two dates mean a range.
         // With none picked the page stays on today, like the other cashier lists.
@@ -72,14 +79,14 @@ class SaleController extends Controller
             // Cross-branch: show all sales for the monitored branch
             $filters = ['branch_id' => "eq.{$activeBranchId}"];
             $params = $filters + [
-                'select' => '*, cashier:users(id,name), items:sale_items(*, product:products(id,name,brand)), customer:customers(id,name,phone)',
+                'select' => '*, cashier:users(id,name), branch:branches(id,name), items:sale_items(*, product:products(id,name,brand)), customer:customers(id,name,phone)',
                 'order' => 'created_at.desc',
                 'limit' => $limit,
             ];
         } else {
             $filters = ['cashier_id' => "eq.{$supabaseUserId}"];
             $params = $filters + [
-                'select' => '*, items:sale_items(*, product:products(id,name,brand)), customer:customers(id,name,phone)',
+                'select' => '*, branch:branches(id,name), items:sale_items(*, product:products(id,name,brand)), customer:customers(id,name,phone)',
                 'order' => 'created_at.desc',
                 'limit' => $limit,
             ];
@@ -99,17 +106,40 @@ class SaleController extends Controller
         $windowSales = $this->supabase->query('sales', ['select' => 'total'] + $filters);
         $totalSales = array_sum(array_map(fn ($s) => (float) ($s['total'] ?? 0), $windowSales));
 
-        $sales = collect($sales)->map(function ($s) {
+        $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+
+        $sales = collect($sales)->map(function ($s) use ($invoicePayments) {
             if (isset($s['customer']) && is_array($s['customer'])) $s['customer'] = (object) $s['customer'];
+            if (isset($s['branch']) && is_array($s['branch'])) $s['branch'] = (object) $s['branch'];
             if (isset($s['items'])) {
                 $s['items'] = collect($s['items'])->map(function ($item) {
                     if (isset($item['product']) && is_array($item['product'])) $item['product'] = (object) $item['product'];
                     return (object) $item;
                 });
             }
+            $finance = $invoicePayments->financialState($s);
+            $s['amount_paid'] = $finance['amount_paid'];
+            $s['balance'] = $finance['balance'];
+            $s['payment_status_normalised'] = $finance['payment_status'];
             $s['can_correct'] = $this->saleCanBeCorrected($s);
             return (object) $s;
         });
+
+        if ($statusFilter !== 'all') {
+            $sales = $sales->filter(fn ($s) => ($s->payment_status_normalised ?? '') === $statusFilter)->values();
+        }
+
+        if ($search !== '') {
+            $needle = mb_strtolower($search);
+            $sales = $sales->filter(function ($s) use ($needle) {
+                foreach ([$s->sale_number ?? '', $s->customer->name ?? '', $s->customer->phone ?? ''] as $hay) {
+                    if ($hay !== '' && mb_strpos(mb_strtolower((string) $hay), $needle) !== false) {
+                        return true;
+                    }
+                }
+                return false;
+            })->values();
+        }
 
         // Unfinished sales parked from the New Sale form. A cashier sees their
         // own drafts; while monitoring a branch, that branch's drafts.
@@ -132,6 +162,8 @@ class SaleController extends Controller
             'filterFrom' => $filterFrom,
             'filterTo' => $filterTo,
             'showAll' => $showAll,
+            'statusFilter' => $statusFilter,
+            'search' => $search,
             'rangeLabel' => $showAll
                 ? 'All dates'
                 : (!$hasFrom && !$hasTo
@@ -267,8 +299,9 @@ class SaleController extends Controller
             'customer_id' => 'nullable|integer',
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:20',
-            'payment_mode' => 'required|in:single,multi',
-            'payments' => 'required|array|min:1',
+            'payment_mode' => 'required_without:create_bill|nullable|in:single,multi',
+            'payments' => 'required_without:create_bill|nullable|array|min:1',
+            'create_bill' => 'nullable|boolean',
             'payments.*.method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
             'items' => 'required_without:empty_bottles|array|min:1',
@@ -525,18 +558,22 @@ class SaleController extends Controller
                 return back()->withErrors(['items' => 'Add at least one product or empty bottle to the sale.'])->withInput();
             }
 
-            // Payment summary — shared SalePaymentService (same rules as every
-            // sale checkout and the order serve payment step).
-            $paymentResult = (new \App\Services\SalePaymentService())->resolve(
-                $validated['payment_mode'],
+            // Payment — or a Loyal Customer credit bill — through the one
+            // shared resolver. CREATE BILL re-checks Loyal Customer status on
+            // the server, never trusting the button.
+            $checkout = (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->resolveCheckout(
+                (bool) ($validated['create_bill'] ?? false),
+                $customerId,
+                $validated['payment_mode'] ?? null,
                 $validated['payments'] ?? [],
                 (float) $subtotal
             );
-            if (!$paymentResult['ok']) {
-                return back()->withErrors(['payments' => $paymentResult['error']])->withInput();
+            if (!$checkout['ok']) {
+                $field = ($validated['create_bill'] ?? false) ? 'create_bill' : 'payments';
+                return back()->withErrors([$field => $checkout['error']])->withInput();
             }
-            $paymentSummary = $paymentResult['payment_summary'];
-            $primaryMethod = $paymentResult['primary_method'];
+            $paymentSummary = $checkout['payment_summary'];
+            $primaryMethod = $checkout['payment_method'];
 
             // 6. Create sale (1 HTTP call)
             $saleData = [
@@ -549,13 +586,17 @@ class SaleController extends Controller
                 'supplier' => null,
                 'payment_method' => $primaryMethod,
                 'payment_summary' => $paymentSummary,
-                'payment_status' => 'paid',
+                'payment_status' => $checkout['payment_status'],
                 // Emergency sales are recorded by the Super Admin account, which
                 // owns no branch, so the note says so for later tracking.
                 'notes' => $this->scope->isSuperAdmin() ? 'Emergency sale by Super Admin' : null,
                 'created_at' => now()->toIso8601String(),
                 'updated_at' => now()->toIso8601String(),
             ];
+            if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
+                $saleData['amount_paid'] = $checkout['amount_paid'];
+                $saleData['balance'] = $checkout['balance'];
+            }
             if ($this->supabase->tableHasColumn('sales', 'sale_type')) {
                 $saleData['sale_type'] = $validated['sale_type'] ?? 'retail';
             }
@@ -574,6 +615,23 @@ class SaleController extends Controller
             if ($itemsResult === null) {
                 $this->supabase->delete('sales', ['id' => $sale['id']]);
                 return back()->withErrors(['error' => 'Sale items could not be saved. Please try again.'])->withInput();
+            }
+
+            // Each payment received is its own traceable payment row.
+            $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+            if (!empty($checkout['lines']) && $invoicePayments->hasPaymentsTable()) {
+                $paymentRecord = $invoicePayments->recordPayment($sale, $supabaseUserId, $checkout['lines'], [
+                    'idempotency_key' => 'checkout-' . $sale['id'],
+                    'source' => 'checkout',
+                ]);
+                if (!$paymentRecord['ok']) {
+                    $this->supabase->delete('sale_items', ['sale_id' => $sale['id']]);
+                    $this->supabase->delete('sales', ['id' => $sale['id']]);
+                    return back()->withErrors(['payments' => 'The payment could not be recorded: ' . $paymentRecord['message']])->withInput();
+                }
+            }
+            if ($checkout['is_credit']) {
+                $invoicePayments->auditCreditBill($sale, $supabaseUserId);
             }
 
             // 7. Batch update stock quantities and deduct the exact per-product
@@ -681,9 +739,15 @@ class SaleController extends Controller
             });
         }
 
+        $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+        $financial = $invoicePayments->financialState($sale);
+
         return view('cashier.sales.show', ['sale' => (object) $sale] + [
             'inCrossBranch' => $inCrossBranch,
             'activeBranchName' => $this->scope->activeBranchName(),
+            'financial' => $financial,
+            'payments' => $financial['payments'],
+            'canPay' => $financial['balance'] > 0.005 && !$inCrossBranch,
         ]);
     }
 

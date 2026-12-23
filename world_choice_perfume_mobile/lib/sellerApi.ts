@@ -77,6 +77,8 @@ export interface SellerSale {
   id: number | string;
   sale_number?: string | null;
   total?: number | null;
+  amount_paid?: number | null;
+  balance?: number | null;
   subtotal?: number | null;
   payment_method?: string | null;
   payment_summary?: string | null;
@@ -154,8 +156,9 @@ export interface SellerSaleFields {
   customer_id?: number | string | null;
   customer_name?: string;
   customer_phone?: string;
-  payment_mode: 'single' | 'multi';
-  payments: { method: 'cash' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
+  payment_mode?: 'single' | 'multi';
+  payments?: { method: 'cash' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
+  create_bill?: boolean;
   items: SellerSaleItemInput[];
   empty_bottles?: SellerEmptyBottleLine[];
   sale_type: 'retail' | 'wholesale';

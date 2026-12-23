@@ -117,12 +117,15 @@
             const phone = c.phone || '';
             const active = highlightId != null && id === Number(highlightId);
 
+            const loyal = !!c.is_loyal;
             return `<button type="button" data-customer-id="${id}"
                         data-customer-name="${escapeHtml(name)}"
                         data-customer-phone="${escapeHtml(phone)}"
+                        data-customer-loyal="${loyal ? '1' : '0'}"
                         class="w-full px-3 py-2 text-sm text-left hover:bg-${ACCENT}-50 border-b last:border-0 ${active ? 'bg-' + ACCENT + '-50' : ''}">
                         <span class="font-medium">${escapeHtml(name)}</span>
                         ${phone ? `<span class="text-gray-500 ml-2">${escapeHtml(phone)}</span>` : ''}
+                        ${loyal ? '<span class="text-[10px] font-semibold text-amber-700 ml-2"><i class="fas fa-crown mr-0.5"></i>Loyal</span>' : ''}
                         ${active ? '<i class="fas fa-check text-emerald-600 ml-2"></i>' : ''}
                     </button>`;
         }).join('');
@@ -155,11 +158,12 @@
     customerResults.addEventListener('click', function (e) {
         const row = e.target.closest('[data-customer-id]');
         if (!row) return;
-        selectCustomer(Number(row.dataset.customerId), row.dataset.customerName || '', row.dataset.customerPhone || '');
+        selectCustomer(Number(row.dataset.customerId), row.dataset.customerName || '', row.dataset.customerPhone || '', row.dataset.customerLoyal === '1');
     });
 
-    function selectCustomer(id, name, phone) {
+    function selectCustomer(id, name, phone, isLoyal) {
         document.getElementById('customer_id').value = id;
+        setCreateBillAvailability(!!isLoyal);
         document.getElementById('selectedCustomerName').textContent = name || 'Unnamed';
         document.getElementById('selectedCustomerPhone').textContent = phone || '';
         document.getElementById('selectedCustomer').classList.remove('hidden');
@@ -173,8 +177,31 @@
         document.getElementById('newCustomerPhone').value = '';
     }
 
+    function setCreateBillAvailability(isLoyal) {
+        const btn = document.getElementById('createBillBtn');
+        const hint = document.getElementById('createBillHint');
+        const flag = document.getElementById('create_bill');
+        if (btn) btn.classList.toggle('hidden', !isLoyal);
+        if (hint) hint.classList.toggle('hidden', !isLoyal);
+        if (!isLoyal && flag) flag.value = '0';
+    }
+
+    function preparePaidSale() {
+        const flag = document.getElementById('create_bill');
+        if (flag) flag.value = '0';
+    }
+
+    function submitCreditBill() {
+        const flag = document.getElementById('create_bill');
+        const form = document.getElementById('saleForm');
+        if (!flag || !form) return;
+        flag.value = '1';
+        form.requestSubmit ? form.requestSubmit() : form.submit();
+    }
+
     function clearCustomer() {
         document.getElementById('customer_id').value = '';
+        setCreateBillAvailability(false);
         document.getElementById('selectedCustomer').classList.add('hidden');
         document.getElementById('newCustomerBtn').classList.remove('hidden');
         document.getElementById('newCustomerForm').classList.add('hidden');
@@ -285,7 +312,7 @@
 
                 // Close the form, select the saved customer for the sale, and
                 // refresh the suggestion list with them visible in it.
-                selectCustomer(customer.id, savedName, savedPhone);
+                selectCustomer(customer.id, savedName, savedPhone, !!customer.is_loyal);
                 customerSearch.value = savedName;
                 customerResults.classList.remove('hidden');
                 runCustomerSearch(savedName, true, customer.id);

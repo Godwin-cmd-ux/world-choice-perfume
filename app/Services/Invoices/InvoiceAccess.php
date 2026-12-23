@@ -58,6 +58,29 @@ class InvoiceAccess
     }
 
     /**
+     * Who may receive a payment against an invoice. Same branch/sale rule as
+     * downloading the invoice, and a cashier monitoring another branch stays
+     * read-only (no money is recorded from a monitor screen).
+     */
+    public static function canReceivePayment(array $user, array $sale, ?int $activeBranchId = null): bool
+    {
+        if (!self::canSale($user, $sale, $activeBranchId)) {
+            return false;
+        }
+
+        $role = (string) ($user['role'] ?? '');
+
+        if ($role === 'cashier') {
+            $ownBranch = isset($user['branch_id']) ? (int) $user['branch_id'] : null;
+            $active = $activeBranchId ?? $ownBranch;
+
+            return $ownBranch !== null && $active === $ownBranch;
+        }
+
+        return in_array($role, ['super_admin', 'branch_admin', 'customer_care', 'stock_manager', 'seller'], true);
+    }
+
+    /**
      * Served orders only. Everyone except Super Admin is limited to their own
      * branch; Cashier, Seller, Stock Manager and Customer Care also only get
      * the order they picked (the same isolation OrderWorkflowService applies).

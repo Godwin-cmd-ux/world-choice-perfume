@@ -118,7 +118,10 @@ class OrderSaleService
 
         if ($payment !== null && !empty($payment['method'])) {
             $method = (string) $payment['method'];
-            $isPaid = ($payment['status'] ?? 'paid') === 'paid';
+            // The serve step records the confirmed payment rows through
+            // InvoicePaymentService straight after this call; the sale starts
+            // pending so those rows settle it to PAID.
+            $isPaid = false;
             $explicitSummary = $payment['summary'] ?? null;
         }
 
@@ -152,6 +155,11 @@ class OrderSaleService
 
         if ($this->supabase->tableHasColumn('sales', 'sale_type')) {
             $saleData['sale_type'] = 'retail';
+        }
+
+        if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
+            $saleData['amount_paid'] = $isPaid ? $total : 0.0;
+            $saleData['balance'] = $isPaid ? 0.0 : $total;
         }
 
         $sale = $this->supabase->insert('sales', $saleData);

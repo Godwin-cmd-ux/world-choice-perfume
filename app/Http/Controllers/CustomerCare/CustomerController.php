@@ -181,6 +181,9 @@ class CustomerController extends Controller
         if ($this->supabase->tableHasColumn('sales', 'sale_type')) {
             $select .= ',sale_type';
         }
+        if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
+            $select .= ',amount_paid,balance';
+        }
 
         $salesRows = $this->supabase->query('sales', [
             'select' => $select,
@@ -256,6 +259,8 @@ class CustomerController extends Controller
                 'total' => (float) ($s['total'] ?? 0),
                 'payment_status' => $s['payment_status'] ?? null,
                 'payment_summary' => $s['payment_summary'] ?? null,
+                'amount_paid' => isset($s['amount_paid']) ? (float) $s['amount_paid'] : null,
+                'balance' => isset($s['balance']) ? (float) $s['balance'] : null,
                 'sale_type' => $s['sale_type'] ?? null,
                 'created_at' => $s['created_at'] ?? null,
             ];

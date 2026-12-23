@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Banner } from '../../components/authkit';
 import { AdminPage, Chip, ChipRow, DataCard, GroupLabel, StatGrid, StatTile, useAsyncData } from '../../components/adminkit';
 import { InvoiceButton } from '../../components/InvoiceButton';
+import { InvoicePayButton } from '../../components/InvoicePayButton';
 import { EmptyView, ErrorView, LoadingView } from '../../components/ui';
 import { fetchSales, type SmSale } from '../../lib/smApi';
 import { BUTTON, COLORS, RADIUS, SM_ACCENT } from '../../lib/theme';
@@ -104,6 +105,13 @@ export default function SmSales() {
                 onPress={() => setOpenId(openId === String(s.id) ? null : String(s.id))}
               >
                 <InvoiceButton rolePrefix="sm" kind="sales" id={s.id} />
+                {Number(s.balance ?? (s.payment_status === 'paid' ? 0 : s.total ?? 0)) > 0.005 ? (
+                  <InvoicePayButton
+                    balance={Number(s.balance ?? s.total ?? 0)}
+                    accent={SM_ACCENT.main}
+                    onPress={() => router.push({ pathname: '/sm/sale-pay', params: { id: String(s.id) } })}
+                  />
+                ) : null}
                 {openId === String(s.id) ? <SaleDetail sale={s} /> : null}
               </DataCard>
             ))

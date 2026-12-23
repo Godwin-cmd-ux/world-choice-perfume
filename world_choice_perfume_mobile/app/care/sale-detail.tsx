@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Banner } from '../../components/authkit';
 import { AdminPage, BusyOverlay, DataCard, GroupLabel, KV, useAsyncData } from '../../components/adminkit';
 import { InvoiceButton } from '../../components/InvoiceButton';
+import { InvoicePayButton } from '../../components/InvoicePayButton';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { fetchSale } from '../../lib/careApi';
 import { formatDateTime, formatMoney } from '../../lib/format';
@@ -26,6 +27,7 @@ export default function CareSaleDetail() {
   }
 
   const sale = data?.sale;
+  const due = sale ? Number(sale.balance ?? (sale.payment_status === 'paid' ? 0 : sale.total ?? 0)) : 0;
   const items = (sale?.items ?? []) as {
     id?: number | string;
     quantity?: number;
@@ -73,10 +75,19 @@ export default function CareSaleDetail() {
               <KV label="Branch" value={sale.branch?.name ?? null} />
               <KV label="Payment" value={sale.payment_summary ?? null} />
               <KV label="Payment status" value={sale.payment_status ?? null} />
+              <KV label="Paid" value={formatMoney(sale.amount_paid ?? 0)} tone="success" />
+              <KV label="Balance" value={formatMoney(due)} tone={due > 0.005 ? 'warning' : 'success'} />
             </View>
           </DataCard>
 
           {sale?.id != null ? <InvoiceButton rolePrefix="care" kind="sales" id={sale.id} /> : null}
+          {sale?.id != null && due > 0.005 ? (
+            <InvoicePayButton
+              balance={due}
+              accent={CC_ACCENT.main}
+              onPress={() => router.push({ pathname: '/care/sale-pay', params: { id: String(sale.id) } })}
+            />
+          ) : null}
 
           <GroupLabel>Items</GroupLabel>
           {items.length === 0 ? (

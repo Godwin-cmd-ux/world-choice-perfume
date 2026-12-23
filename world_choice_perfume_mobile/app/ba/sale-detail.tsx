@@ -5,6 +5,7 @@ import { Banner } from '../../components/authkit';
 import { baMenu } from '../../components/basidebar';
 import { AdminPage, BusyOverlay, DataCard, GroupLabel, KV, useAsyncData } from '../../components/adminkit';
 import { InvoiceButton } from '../../components/InvoiceButton';
+import { InvoicePayButton } from '../../components/InvoicePayButton';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { fetchBaSale } from '../../lib/baApi';
 import { formatDateTime, formatMoney } from '../../lib/format';
@@ -28,6 +29,7 @@ export default function BaSaleDetail() {
   }
 
   const sale = data?.sale;
+  const due = sale ? Number(sale.balance ?? (sale.payment_status === 'paid' ? 0 : sale.total ?? 0)) : 0;
   const items = (sale?.items ?? []) as {
     id?: number | string;
     quantity?: number;
@@ -74,10 +76,19 @@ export default function BaSaleDetail() {
               <KV label="Cashier" value={sale.cashier?.name ?? null} />
               <KV label="Branch" value={sale.branch?.name ?? null} />
               <KV label="Payment status" value={sale.payment_status ?? null} />
+              <KV label="Paid" value={formatMoney(sale.amount_paid ?? 0)} tone="success" />
+              <KV label="Balance" value={formatMoney(due)} tone={due > 0.005 ? 'warning' : 'success'} />
             </View>
           </DataCard>
 
           {sale?.id != null ? <InvoiceButton rolePrefix="ba" kind="sales" id={sale.id} /> : null}
+          {sale?.id != null && due > 0.005 ? (
+            <InvoicePayButton
+              balance={due}
+              accent={BA_ACCENT.main}
+              onPress={() => router.push({ pathname: '/ba/sale-pay', params: { id: String(sale.id) } })}
+            />
+          ) : null}
 
           <GroupLabel>Items</GroupLabel>
           {items.length === 0 ? (

@@ -91,7 +91,10 @@
         .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 8.5px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.6px; }
         .badge-paid { background: #e5f4e9; color: #1c6b3a; }
         .badge-pending { background: #fdf0d8; color: #8a5a00; }
+        .badge-partial { background: #e6effa; color: #1f4f8a; }
         .badge-refunded { background: #f1ece6; color: #5f554b; }
+        .pay-history { margin-top: 6px; }
+        .pay-history-row { font-size: 9px; color: #5f554b; line-height: 14px; }
 
         /* Policies + closing */
         .policies { margin-top: 16px; padding: 10px 12px; background: #fbf7ec; border: 1px solid #eee2c8; border-radius: 6px; page-break-inside: avoid; }
@@ -112,7 +115,9 @@
         $paymentStatus = strtolower((string) ($invoice['payment_status'] ?? ''));
         $statusBadge = in_array($paymentStatus, ['paid', 'completed'], true)
             ? ['PAID', 'badge-paid']
-            : ($paymentStatus === 'refunded' ? ['REFUNDED', 'badge-refunded'] : ['PAYMENT PENDING', 'badge-pending']);
+            : (in_array($paymentStatus, ['partially_paid', 'partial'], true)
+                ? ['PARTIALLY PAID', 'badge-partial']
+                : ($paymentStatus === 'refunded' ? ['REFUNDED', 'badge-refunded'] : ['PAYMENT PENDING', 'badge-pending']));
     @endphp
 
     <table class="header">
@@ -221,6 +226,19 @@
                         ])->filter()->unique()->implode(' · ');
                     @endphp
                     {{ $methods !== '' ? $methods : 'Payment method not recorded.' }}
+                    @if(!empty($invoice['payments']))
+                        <div class="pay-history">
+                            <div class="notes-title" style="margin-top:8px;">Payment History</div>
+                            @foreach($invoice['payments'] as $payment)
+                                <div class="pay-history-row">
+                                    {{ \Carbon\Carbon::parse($payment['paid_at'] ?? $payment['created_at'] ?? now())->timezone('Africa/Dar_es_Salaam')->format('d M Y H:i') }} —
+                                    {{ str_replace('_', ' ', ucfirst((string) ($payment['method'] ?? 'cash'))) }}:
+                                    {{ $money($payment['amount'] ?? 0) }}
+                                    @if(!empty($payment['reference'])) (Ref: {{ $payment['reference'] }}) @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             </td>
             <td style="width:38%;">

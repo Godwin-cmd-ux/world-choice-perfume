@@ -24,6 +24,9 @@ use Carbon\Carbon;
  */
 class InvoiceService
 {
+    /** The one official company name printed on every invoice document. */
+    public const OFFICIAL_NAME = 'WORLD CHOICE PERFUME';
+
     private const SALE_SELECT = '*, customer:customers(*), cashier:users(id,name), branch:branches(id,name,address), items:sale_items(*, product:products(id,name,brand))';
 
     private const ORDER_SELECT = '*, customer:customers(*), cashier:users(id,name), branch:branches(id,name,address), items:order_items(*, product:products(id,name,brand))';
@@ -126,8 +129,12 @@ class InvoiceService
         $subtotal = (float) ($sale['subtotal'] ?? 0);
         $discount = (float) ($sale['discount'] ?? 0);
         $total = (float) ($sale['total'] ?? 0);
-        $status = strtolower((string) ($sale['payment_status'] ?? ''));
-        $paid = in_array($status, ['paid', 'completed'], true) ? $total : 0.0;
+
+        // Figures come from confirmed payment rows when present, otherwise the
+        // stored sale columns (with the legacy paid/pending rule for old rows).
+        $finance = (new InvoicePaymentService($this->supabase))->financialState($sale);
+        $status = $finance['payment_status'];
+        $paid = $finance['amount_paid'];
 
         return $this->document([
             'invoice_number' => (string) $sale['sale_number'],
@@ -145,10 +152,11 @@ class InvoiceService
             'discount' => $discount,
             'total' => $total,
             'amount_paid' => $paid,
-            'balance' => max(0, $total - $paid),
-            'payment_status' => $status !== '' ? $status : 'paid',
+            'balance' => $finance['balance'],
+            'payment_status' => $status,
             'payment_method' => $sale['payment_method'] ?? null,
             'payment_summary' => $sale['payment_summary'] ?? null,
+            'payments' => $finance['payments'],
             'notes' => $sale['notes'] ?? null,
         ]);
     }
@@ -203,6 +211,7 @@ class InvoiceService
             'payment_status' => $status !== '' ? $status : 'unpaid',
             'payment_method' => $order['payment_method'] ?? null,
             'payment_summary' => null,
+            'payments' => [],
             'notes' => $order['delivery_notes'] ?? null,
         ]);
     }
@@ -252,8 +261,15 @@ class InvoiceService
      */
     public function business(): array
     {
+        $configured = trim((string) config('info_mail.name', self::OFFICIAL_NAME));
+
+        // The official company name is singular: never print the old plural.
+        if ($configured === '' || preg_match('/^world\s+choice\s+perfumes?$/i', $configured)) {
+            $configured = self::OFFICIAL_NAME;
+        }
+
         return [
-            'name' => (string) config('info_mail.name', 'World Choice Perfumes'),
+            'name' => $configured,
             'phone' => (string) config('contact.phone', ''),
             'whatsapp' => (string) config('contact.whatsapp', ''),
             'email' => (string) config('info_mail.address', ''),

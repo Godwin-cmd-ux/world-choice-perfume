@@ -652,6 +652,46 @@ class OrderWorkflowService
             return $this->fail('The order was not served because its sale could not be recorded: ' . $saleResult['message']);
         }
 
+        // Money received is recorded as its own traceable payment rows on the
+        // generated invoice/sale (same ledger as PAY INVOICE). The idempotency
+        // key is tied to the order, so a retry or a racing request can never
+        // book the payment twice.
+        $saleId = (int) ($saleResult['sale_id'] ?? 0);
+        $saleRow = $saleId > 0 ? $this->supabase->find('sales', $saleId) : null;
+
+        if ($saleRow) {
+            $lines = $paymentResult['lines'] ?? [[
+                'method' => $paymentResult['primary_method'],
+                'amount' => (float) ($order['total'] ?? 0),
+                'reference' => null,
+            ]];
+
+            $paymentRecord = (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->recordPayment(
+                $saleRow,
+                $userId,
+                $lines,
+                [
+                    'idempotency_key' => 'order-serve-' . $orderId,
+                    'source' => 'order_serve',
+                    'order_id' => $orderId,
+                    'notes' => "Order {$order['order_number']} served",
+                ]
+            );
+
+            if (!$paymentRecord['ok']) {
+                // If this call created the sale a moment ago, remove it again:
+                // the order stays picked, so a half-made unpaid sale must not
+                // remain in the sales list. A sale that already existed is left
+                // untouched.
+                if (!empty($saleResult['created'])) {
+                    $this->supabase->delete('sale_items', ['sale_id' => $saleId]);
+                    $this->supabase->delete('sales', ['id' => $saleId, 'order_id' => $orderId]);
+                }
+
+                return $this->fail('The order was not served because the payment could not be recorded: ' . $paymentRecord['message']);
+            }
+        }
+
         $now = now()->toIso8601String();
 
         // assigned_to is deliberately left untouched: the picker stays on the

@@ -35,6 +35,11 @@ class SalesController extends Controller
     public function index(Request $request)
     {
         $branchId = auth()->user()->branch_id;
+        $statusFilter = (string) $request->query('payment_status', 'all');
+        if (!in_array($statusFilter, ['all', 'paid', 'pending', 'partially_paid'], true)) {
+            $statusFilter = 'all';
+        }
+        $search = trim((string) $request->query('q', ''));
 
         $sales = collect($this->supabase->query('sales', [
             'select' => '*, items:sale_items(*, product:products(id,name,brand))',
@@ -43,12 +48,18 @@ class SalesController extends Controller
             'limit' => 50,
         ]));
 
-        // Default to today so the page doesn't show past-day sales unless filtered.
+        // Default to today so the page doesn't show past-day sales unless
+        // filtered; a payment-status filter or a search looks across history so
+        // pending invoices stay visible.
+        $hasDateFilter = $request->filled('date_from') || $request->filled('date_to');
+        $ignoreDate = !$hasDateFilter && ($statusFilter !== 'all' || $search !== '');
         $dateFrom = $request->filled('date_from') ? $request->date_from : now()->toDateString();
         $dateTo = $request->filled('date_to') ? $request->date_to : now()->toDateString();
         $request->merge(['date_from' => $dateFrom, 'date_to' => $dateTo]);
-        $sales = $sales->filter(fn ($s) => substr($s['created_at'] ?? '', 0, 10) >= $dateFrom
-            && substr($s['created_at'] ?? '', 0, 10) <= $dateTo)->values();
+        if (!$ignoreDate) {
+            $sales = $sales->filter(fn ($s) => substr($s['created_at'] ?? '', 0, 10) >= $dateFrom
+                && substr($s['created_at'] ?? '', 0, 10) <= $dateTo)->values();
+        }
 
         // PHP-side joins (PostgREST expansions return 0 rows)
         $branchIds = $sales->pluck('branch_id')->filter()->unique()->values()->toArray();
@@ -82,7 +93,9 @@ class SalesController extends Controller
             foreach ($list as $u) $cashiers[$u['id']] = $u['name'];
         }
 
-        $sales = $sales->map(function ($s) use ($branches, $customers, $cashiers) {
+        $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+
+        $sales = $sales->map(function ($s) use ($branches, $customers, $cashiers, $invoicePayments) {
             $s = (array) $s;
             if (isset($s['items']) && is_array($s['items'])) {
                 $s['items'] = collect($s['items'])->map(function ($item) {
@@ -90,6 +103,10 @@ class SalesController extends Controller
                     return (object) $item;
                 });
             }
+            $finance = $invoicePayments->financialState($s);
+            $s['amount_paid'] = $finance['amount_paid'];
+            $s['balance'] = $finance['balance'];
+            $s['payment_status_normalised'] = $finance['payment_status'];
             $s['branch'] = isset($s['branch_id']) && isset($branches[$s['branch_id']])
                 ? (object) ['id' => $s['branch_id'], 'name' => $branches[$s['branch_id']]]
                 : null;
@@ -102,6 +119,22 @@ class SalesController extends Controller
             $s['can_correct'] = $this->saleCanBeCorrected($s);
             return (object) $s;
         });
+
+        if ($statusFilter !== 'all') {
+            $sales = $sales->filter(fn ($s) => ($s->payment_status_normalised ?? '') === $statusFilter)->values();
+        }
+
+        if ($search !== '') {
+            $needle = mb_strtolower($search);
+            $sales = $sales->filter(function ($s) use ($needle) {
+                foreach ([$s->sale_number ?? '', $s->customer->name ?? '', $s->customer->phone ?? ''] as $hay) {
+                    if ($hay !== '' && mb_strpos(mb_strtolower((string) $hay), $needle) !== false) {
+                        return true;
+                    }
+                }
+                return false;
+            })->values();
+        }
 
         $totalRevenue = $sales->sum('total');
 
@@ -119,6 +152,8 @@ class SalesController extends Controller
             'totalRevenue' => $totalRevenue,
             'drafts' => $drafts,
             'loyalIds' => $this->loyalIdsFor($customerIds),
+            'statusFilter' => $statusFilter,
+            'search' => $search,
         ]);
     }
 
@@ -178,8 +213,9 @@ class SalesController extends Controller
             'customer_id' => 'nullable|integer',
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:20',
-            'payment_mode' => 'required|in:single,multi',
-            'payments' => 'required|array|min:1',
+            'payment_mode' => 'required_without:create_bill|nullable|in:single,multi',
+            'payments' => 'required_without:create_bill|nullable|array|min:1',
+            'create_bill' => 'nullable|boolean',
             'payments.*.method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
             'items' => 'required_without:empty_bottles|array|min:1',
@@ -436,18 +472,22 @@ class SalesController extends Controller
                 return back()->withErrors(['items' => 'Add at least one product or empty bottle to the sale.'])->withInput();
             }
 
-            // Payment summary — shared SalePaymentService (same rules as every
-            // sale checkout and the order serve payment step).
-            $paymentResult = (new \App\Services\SalePaymentService())->resolve(
-                $validated['payment_mode'],
+            // Payment — or a Loyal Customer credit bill — through the one
+            // shared resolver. CREATE BILL re-checks Loyal Customer status on
+            // the server, never trusting the button.
+            $checkout = (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->resolveCheckout(
+                (bool) ($validated['create_bill'] ?? false),
+                $customerId,
+                $validated['payment_mode'] ?? null,
                 $validated['payments'] ?? [],
                 (float) $subtotal
             );
-            if (!$paymentResult['ok']) {
-                return back()->withErrors(['payments' => $paymentResult['error']])->withInput();
+            if (!$checkout['ok']) {
+                $field = ($validated['create_bill'] ?? false) ? 'create_bill' : 'payments';
+                return back()->withErrors([$field => $checkout['error']])->withInput();
             }
-            $paymentSummary = $paymentResult['payment_summary'];
-            $primaryMethod = $paymentResult['primary_method'];
+            $paymentSummary = $checkout['payment_summary'];
+            $primaryMethod = $checkout['payment_method'];
 
             // 6. Create sale (1 HTTP call)
             $saleData = [
@@ -460,10 +500,14 @@ class SalesController extends Controller
                 'supplier' => null,
                 'payment_method' => $primaryMethod,
                 'payment_summary' => $paymentSummary,
-                'payment_status' => 'paid',
+                'payment_status' => $checkout['payment_status'],
                 'created_at' => now()->toIso8601String(),
                 'updated_at' => now()->toIso8601String(),
             ];
+            if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
+                $saleData['amount_paid'] = $checkout['amount_paid'];
+                $saleData['balance'] = $checkout['balance'];
+            }
             if ($this->supabase->tableHasColumn('sales', 'sale_type')) {
                 $saleData['sale_type'] = $validated['sale_type'] ?? 'retail';
             }
@@ -482,6 +526,23 @@ class SalesController extends Controller
             if ($itemsResult === null) {
                 $this->supabase->delete('sales', ['id' => $sale['id']]);
                 return back()->withErrors(['error' => 'Sale items could not be saved. Please try again.'])->withInput();
+            }
+
+            // Each payment received is its own traceable payment row.
+            $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+            if (!empty($checkout['lines']) && $invoicePayments->hasPaymentsTable()) {
+                $paymentRecord = $invoicePayments->recordPayment($sale, $supabaseUserId, $checkout['lines'], [
+                    'idempotency_key' => 'checkout-' . $sale['id'],
+                    'source' => 'checkout',
+                ]);
+                if (!$paymentRecord['ok']) {
+                    $this->supabase->delete('sale_items', ['sale_id' => $sale['id']]);
+                    $this->supabase->delete('sales', ['id' => $sale['id']]);
+                    return back()->withErrors(['payments' => 'The payment could not be recorded: ' . $paymentRecord['message']])->withInput();
+                }
+            }
+            if ($checkout['is_credit']) {
+                $invoicePayments->auditCreditBill($sale, $supabaseUserId);
             }
 
             // 7. Batch update stock quantities and deduct the exact per-product

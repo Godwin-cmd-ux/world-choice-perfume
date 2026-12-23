@@ -51,6 +51,7 @@ export default function BaSaleNew() {
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [createBill, setCreateBill] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'single' | 'multi'>('single');
   const [method, setMethod] = useState<'cash' | 'bank_transfer' | 'mobile_payment'>('cash');
   const [cashAmount, setCashAmount] = useState('');
@@ -174,15 +175,19 @@ export default function BaSaleNew() {
       const res = await createBaSale({
         customer_name: customerName.trim() || undefined,
         customer_phone: customerPhone.trim() || undefined,
-        payment_mode: paymentMode,
-        payments:
-          paymentMode === 'single'
-            ? [{ method }]
-            : [
-                ...(cashAmount ? [{ method: 'cash' as const, amount: Number(cashAmount) }] : []),
-                ...(bankAmount ? [{ method: 'bank_transfer' as const, amount: Number(bankAmount) }] : []),
-                ...(mobileAmount ? [{ method: 'mobile_payment' as const, amount: Number(mobileAmount) }] : []),
-              ],
+        ...(createBill
+          ? { create_bill: true }
+          : {
+              payment_mode: paymentMode,
+              payments:
+                paymentMode === 'single'
+                  ? [{ method }]
+                  : [
+                      ...(cashAmount ? [{ method: 'cash' as const, amount: Number(cashAmount) }] : []),
+                      ...(bankAmount ? [{ method: 'bank_transfer' as const, amount: Number(bankAmount) }] : []),
+                      ...(mobileAmount ? [{ method: 'mobile_payment' as const, amount: Number(mobileAmount) }] : []),
+                    ],
+            }),
         items,
         empty_bottles: emptyBottles.length ? emptyBottles : undefined,
         sale_type: saleType,
@@ -200,7 +205,7 @@ export default function BaSaleNew() {
 
   const canSubmit =
     productLines.length + bottleLines.length > 0 &&
-    (paymentMode === 'single' || Math.abs(paymentSum - total) <= 0.01);
+    (createBill ? customerPhone.trim().length > 0 : paymentMode === 'single' || Math.abs(paymentSum - total) <= 0.01);
 
   // Forward moves are one step at a time; going back is always free.
   const goToStep = (next: number) => {
@@ -424,6 +429,21 @@ export default function BaSaleNew() {
             <>
               <GroupLabel>Payment</GroupLabel>
           <ChipRow>
+            <Chip label="Pay now" active={!createBill} onPress={() => setCreateBill(false)} />
+            <Chip label="Create bill" active={createBill} onPress={() => setCreateBill(true)} />
+          </ChipRow>
+          {createBill ? (
+            <>
+              <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
+                Credit bill — no payment is collected now. Only a Loyal Customer can be billed; enter their name and phone on the Customer step.
+              </Text>
+              {!customerPhone.trim() ? (
+                <Banner kind="error" message="Enter the Loyal Customer's phone on the Customer step to create a bill." />
+              ) : null}
+            </>
+          ) : (
+            <>
+          <ChipRow>
             <Chip label="Single" active={paymentMode === 'single'} onPress={() => setPaymentMode('single')} />
             <Chip label="Split" active={paymentMode === 'multi'} onPress={() => setPaymentMode('multi')} />
             {paymentMode === 'single' ? (
@@ -445,10 +465,12 @@ export default function BaSaleNew() {
               />
             </>
           ) : null}
+            </>
+          )}
 
               <GoldButton
-                label={busy ? 'Completing…' : `Complete sale · ${formatMoney(total)}`}
-                icon="checkmark-circle-outline"
+                label={busy ? 'Completing…' : createBill ? `Create bill · ${formatMoney(total)}` : `Complete sale · ${formatMoney(total)}`}
+                icon={createBill ? 'document-text-outline' : 'checkmark-circle-outline'}
                 loading={busy}
                 disabled={!canSubmit}
                 onPress={submit}

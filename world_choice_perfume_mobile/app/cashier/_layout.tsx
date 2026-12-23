@@ -53,6 +53,7 @@ export default function CashierLayout() {
       <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
       <Stack.Screen name="sale-new" />
       <Stack.Screen name="sale-detail" />
+      <Stack.Screen name="sale-pay" />
       <Stack.Screen name="expenses" />
       <Stack.Screen name="expense-new" />
       <Stack.Screen name="profile" />

@@ -51,6 +51,7 @@ export default function BaLayout() {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="sale-new" />
         <Stack.Screen name="sale-detail" />
+        <Stack.Screen name="sale-pay" />
         <Stack.Screen name="staff" />
         <Stack.Screen name="staff-new" />
         <Stack.Screen name="expenses" />

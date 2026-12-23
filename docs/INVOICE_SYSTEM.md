@@ -3,6 +3,49 @@
 Every eligible sale and every served order has a **Download Invoice** PDF.
 Serving an order now creates its one corresponding sale automatically.
 
+## Loyal Customer credit bills and PAY INVOICE
+
+- `invoice_payments` (migration `2026_12_23_000001_add_invoice_payments_and_credit_billing.php`
+  and `supabase/migrations/20261223000000_add_invoice_payments_and_credit_billing.sql`)
+  is the permanent payment ledger. One row per payment received, never overwritten.
+  `idempotency_key` is unique so a duplicate submission cannot book twice.
+- `sales.amount_paid`, `sales.balance` hold the current derived figures. Pending /
+  PARTIALLY PAID / PAID status is derived from confirmed payment rows only.
+- `customers.credit_limit` is nullable and not enforced yet (prepared for future
+  credit limits; no universal limit is hardcoded).
+- `InvoicePaymentService` is the one shared engine for:
+  - `resolveCheckout()` — normal single/split checkout, or CREATE BILL. CREATE BILL
+    is allowed only when the customer already has a `loyal_customers` row. It
+    completes the sale with payment_status PENDING, amount_paid 0 and the full
+    balance; no payment row is created.
+  - `validatePaymentRequest()` / `recordPayment()` — PAY INVOICE and order serve
+    payment collection. Partial payments are allowed. The equation
+    `total = confirmed payments + balance` is held; failed/pending rows do not
+    reduce the balance; previous rows are never changed.
+  - `financialState()` — invoice figures from payment rows, else stored columns,
+    else the legacy paid/pending rule for historical rows.
+  - `customerSummary()` — customer invoiced/paid/outstanding totals and optional
+    available credit (future statements and credit reports).
+- Web PAY INVOICE: `GET|POST /invoices/sales/{sale}/pay`
+  (`InvoicePaymentController`, view `resources/views/invoices/pay.blade.php`).
+  Mobile cashier twin: `GET|POST /api/cashier/sales/{sale}/pay`.
+- Sales lists (cashier and customer care) show invoice number, customer, branch,
+  total, amount paid, outstanding balance and a PAID (green) / PARTIALLY PAID
+  (blue) / PENDING (amber) badge, with payment-status filters and invoice/customer
+  search. Pending invoices stay in history and customer purchase history.
+- Order serve records the collected payment as `invoice_payments` rows with
+  source `order_serve` and the idempotency key `order-serve-{orderId}`. The sale
+  is created pending by `OrderSaleService`, then settled to PAID by the payment
+  rows, so a retry cannot duplicate the sale or the payment.
+- Invoice PDFs always print the official company name **WORLD CHOICE PERFUME**
+  (`InvoiceService::OFFICIAL_NAME`; `config/info_mail.php` and `.env` default are
+  singular too). The PDF shows the payment status badge (including PARTIALLY
+  PAID) and the confirmed payment history.
+
+Not implemented yet (architecture only): credit-limit enforcement, automated
+payment reminders, customer statements/overdue screens, and the mobile UI for
+CREATE BILL / PAY INVOICE (the mobile JSON endpoints exist).
+
 ## 1. What was added
 
 ### Database (additive only)

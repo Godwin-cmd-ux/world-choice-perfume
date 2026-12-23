@@ -42,6 +42,12 @@ class Order extends Model
         return $this->hasMany(OrderItem::class);
     }
 
+    /** The one sale generated when this order was served. */
+    public function sale()
+    {
+        return $this->hasOne(Sale::class, 'order_id');
+    }
+
     public static function generateOrderNumber(): string
     {
         $last = static::latest('id')->first();

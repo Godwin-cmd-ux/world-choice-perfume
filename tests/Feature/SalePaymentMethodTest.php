@@ -36,6 +36,10 @@ class SalePaymentMethodTest extends TestCase
                     return Http::response([array_merge((array) $body, ['id' => 901])], 201);
                 }
 
+                if (str_contains($url, '/rest/v1/invoice_payments')) {
+                    return Http::response([array_merge((array) $body, ['id' => 501])], 201);
+                }
+
                 return Http::response([], 201);
             }
 

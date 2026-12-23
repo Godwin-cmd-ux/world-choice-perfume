@@ -272,18 +272,20 @@ trait SmSalesSupport
             $this->fail(['items' => 'Add at least one product or empty bottle to the sale.']);
         }
 
-        // 5. Payment — the shared SalePaymentService (identical rules to the
-        // website sale checkout and the order serve payment step).
-        $paymentResult = (new \App\Services\SalePaymentService())->resolve(
-            $validated['payment_mode'],
+        // 5. Payment — or a Loyal Customer credit bill — through the one shared
+        // resolver (same rules as the website checkout).
+        $checkout = (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->resolveCheckout(
+            (bool) ($validated['create_bill'] ?? false),
+            $customerId,
+            $validated['payment_mode'] ?? null,
             $validated['payments'] ?? [],
             (float) $subtotal
         );
-        if (! $paymentResult['ok']) {
-            $this->fail(['payments' => $paymentResult['error']]);
+        if (! $checkout['ok']) {
+            $this->fail([($validated['create_bill'] ?? false) ? 'create_bill' : 'payments' => $checkout['error']]);
         }
-        $paymentSummary = $paymentResult['payment_summary'];
-        $primaryMethod = $paymentResult['primary_method'];
+        $paymentSummary = $checkout['payment_summary'];
+        $primaryMethod = $checkout['payment_method'];
 
         // 6. Create the sale.
         $saleData = [
@@ -295,10 +297,14 @@ trait SmSalesSupport
             'total' => $subtotal,
             'payment_method' => $primaryMethod,
             'payment_summary' => $paymentSummary,
-            'payment_status' => 'paid',
+            'payment_status' => $checkout['payment_status'],
             'created_at' => now()->toIso8601String(),
             'updated_at' => now()->toIso8601String(),
         ];
+        if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
+            $saleData['amount_paid'] = $checkout['amount_paid'];
+            $saleData['balance'] = $checkout['balance'];
+        }
         if ($this->supabase->tableHasColumn('sales', 'sale_type')) {
             $saleData['sale_type'] = $validated['sale_type'] ?? 'retail';
         }
@@ -317,6 +323,23 @@ trait SmSalesSupport
         if ($itemsResult === null) {
             $this->supabase->delete('sales', ['id' => $sale['id']]);
             $this->fail(['error' => 'Sale items could not be saved. Please try again.']);
+        }
+
+        // Each payment received is its own traceable payment row.
+        $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+        if (! empty($checkout['lines']) && $invoicePayments->hasPaymentsTable()) {
+            $paymentRecord = $invoicePayments->recordPayment($sale, $supabaseUserId, $checkout['lines'], [
+                'idempotency_key' => 'checkout-'.$sale['id'],
+                'source' => 'checkout',
+            ]);
+            if (! $paymentRecord['ok']) {
+                $this->supabase->delete('sale_items', ['sale_id' => $sale['id']]);
+                $this->supabase->delete('sales', ['id' => $sale['id']]);
+                $this->fail(['payments' => 'The payment could not be recorded: '.$paymentRecord['message']]);
+            }
+        }
+        if ($checkout['is_credit']) {
+            $invoicePayments->auditCreditBill($sale, $supabaseUserId);
         }
 
         // 8. Update stock quantities and deduct the exact variety buckets sold.

@@ -171,8 +171,9 @@ class SalesController extends Controller
             'customer_id' => 'nullable|integer',
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:20',
-            'payment_mode' => 'required|in:single,multi',
-            'payments' => 'required|array|min:1',
+            'payment_mode' => 'required_without:create_bill|nullable|in:single,multi',
+            'payments' => 'required_without:create_bill|nullable|array|min:1',
+            'create_bill' => 'nullable|boolean',
             'payments.*.method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
             'items' => 'required_without:empty_bottles|array|min:1',
@@ -427,18 +428,22 @@ $supabaseUserId = auth()->user()->supabase_id ?? auth()->id();
                 return back()->withErrors(['items' => 'Add at least one product or empty bottle to the sale.'])->withInput();
             }
 
-            // Payment summary — shared SalePaymentService (same rules as every
-            // sale checkout and the order serve payment step).
-            $paymentResult = (new \App\Services\SalePaymentService())->resolve(
-                $validated['payment_mode'],
+            // Payment — or a Loyal Customer credit bill — through the one
+            // shared resolver. CREATE BILL re-checks Loyal Customer status on
+            // the server, never trusting the button.
+            $checkout = (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->resolveCheckout(
+                (bool) ($validated['create_bill'] ?? false),
+                $customerId,
+                $validated['payment_mode'] ?? null,
                 $validated['payments'] ?? [],
                 (float) $subtotal
             );
-            if (!$paymentResult['ok']) {
-                return back()->withErrors(['payments' => $paymentResult['error']])->withInput();
+            if (!$checkout['ok']) {
+                $field = ($validated['create_bill'] ?? false) ? 'create_bill' : 'payments';
+                return back()->withErrors([$field => $checkout['error']])->withInput();
             }
-            $paymentSummary = $paymentResult['payment_summary'];
-            $primaryMethod = $paymentResult['primary_method'];
+            $paymentSummary = $checkout['payment_summary'];
+            $primaryMethod = $checkout['payment_method'];
 
             // 5. Create sale
             $saleData = [
@@ -451,10 +456,14 @@ $supabaseUserId = auth()->user()->supabase_id ?? auth()->id();
                 'supplier' => null,
                 'payment_method' => $primaryMethod,
                 'payment_summary' => $paymentSummary,
-                'payment_status' => 'paid',
+                'payment_status' => $checkout['payment_status'],
                 'created_at' => now()->toIso8601String(),
                 'updated_at' => now()->toIso8601String(),
             ];
+            if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
+                $saleData['amount_paid'] = $checkout['amount_paid'];
+                $saleData['balance'] = $checkout['balance'];
+            }
             if ($this->supabase->tableHasColumn('sales', 'sale_type')) {
                 $saleData['sale_type'] = $validated['sale_type'] ?? 'retail';
             }
@@ -473,6 +482,23 @@ $supabaseUserId = auth()->user()->supabase_id ?? auth()->id();
             if ($itemsResult === null) {
                 $this->supabase->delete('sales', ['id' => $sale['id']]);
                 return back()->withErrors(['error' => 'Sale items could not be saved. Please try again.'])->withInput();
+            }
+
+            // Each payment received is its own traceable payment row.
+            $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+            if (!empty($checkout['lines']) && $invoicePayments->hasPaymentsTable()) {
+                $paymentRecord = $invoicePayments->recordPayment($sale, $supabaseUserId, $checkout['lines'], [
+                    'idempotency_key' => 'checkout-' . $sale['id'],
+                    'source' => 'checkout',
+                ]);
+                if (!$paymentRecord['ok']) {
+                    $this->supabase->delete('sale_items', ['sale_id' => $sale['id']]);
+                    $this->supabase->delete('sales', ['id' => $sale['id']]);
+                    return back()->withErrors(['payments' => 'The payment could not be recorded: ' . $paymentRecord['message']])->withInput();
+                }
+            }
+            if ($checkout['is_credit']) {
+                $invoicePayments->auditCreditBill($sale, $supabaseUserId);
             }
 
             // 6. Update stock quantities and deduct the exact per-product
