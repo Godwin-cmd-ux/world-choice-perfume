@@ -280,6 +280,12 @@ Route::middleware(['auth', 'cashier.approved'])->group(function () {
         // Daily sales overview across all branches (same as the chief cashier)
         Route::get('/daily-sales-overview', [CashierController::class, 'dailySalesOverview'])->name('daily-sales');
 
+        // Sales module — every sale from every branch, website orders included.
+        Route::get('/sales', [App\Http\Controllers\SuperAdmin\SalesController::class, 'index'])->name('sales.index');
+        Route::get('/sales/{sale}', [App\Http\Controllers\SuperAdmin\SalesController::class, 'show'])
+            ->whereNumber('sale')
+            ->name('sales.show');
+
         // Branches (no model binding - we fetch from Supabase)
         Route::get('/branches', [BranchController::class, 'index'])->name('branches.index');
         Route::get('/branches/create', [BranchController::class, 'create'])->name('branches.create');

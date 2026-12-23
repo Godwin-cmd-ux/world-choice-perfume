@@ -27,7 +27,7 @@
 
     <div class="max-w-4xl mx-auto px-4 py-8">
         <h1 class="text-2xl font-bold text-amber-900 mb-2">Place Order</h1>
-        <p class="text-gray-500 mb-6">Branch: <strong>{{ $branch->name }}</strong> {{ $branch->address ? "- {$branch->address}" : '' }}</p>
+        <p class="text-gray-500 mb-6">Your order goes to the branch that has your perfume in stock — <strong>{{ $branch->name }}</strong> when it is available company-wide.</p>
 
         @if(session('success'))
             <div class="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded mb-4">

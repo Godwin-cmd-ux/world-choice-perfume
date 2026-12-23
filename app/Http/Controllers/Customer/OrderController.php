@@ -247,6 +247,165 @@ class OrderController extends Controller
     }
 
     /**
+     * Active branch IDs used when routing a website order to a fulfilling branch.
+     *
+     * @return int[]
+     */
+    private function activeBranchIds(): array
+    {
+        $rows = $this->supabase->query('branches', [
+            'select' => 'id,is_active',
+            'is_active' => 'eq.true',
+            'order' => 'id.asc',
+            'limit' => 500,
+        ]);
+
+        $ids = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row['id'] ?? 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+
+        if ($ids === []) {
+            $ids[] = BranchAccess::HEAD_QUARTERS_ID;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Pick the destination branch for a website order.
+     *
+     * Rules:
+     * - choose a branch where the ordered products are available;
+     * - if the products are available in all branches, direct to Mikocheni HQ
+     *   and mark the order ready to be served (pending);
+     * - otherwise direct to a fulfilling branch's customer care (awaiting_care),
+     *   where that branch processes it — HQ included, when HQ is the branch.
+     *
+     * @param array<int,array{product_id:int,quantity:int,volume:int,variant:string}> $items
+     * @param array<int,string> $categoryMap  product_id => product category
+     * @return array{branch_id:int,status:string,all_branches:bool}
+     */
+    private function resolveOrderDestination(array $items, array $categoryMap): array
+    {
+        $allBranchIds = $this->activeBranchIds();
+        $productIds = array_values(array_unique(array_map(fn ($i) => (int) $i['product_id'], $items)));
+
+        $stockRows = $this->globalStockRows($productIds);
+        $stockByBranch = [];
+        foreach ($stockRows as $row) {
+            $bid = (int) ($row['branch_id'] ?? 0);
+            $pid = (int) ($row['product_id'] ?? 0);
+            if ($bid <= 0 || $pid <= 0) {
+                continue;
+            }
+            $stockByBranch[$bid][$pid] = ($stockByBranch[$bid][$pid] ?? 0) + (int) ($row['quantity'] ?? 0);
+        }
+
+        $varietyStockByBranch = [];
+        foreach ($allBranchIds as $bid) {
+            $varietyStockByBranch[$bid] = $this->varieties->stockForProducts($bid, $productIds, fresh: true);
+        }
+
+        $fulfilling = [];
+        foreach ($allBranchIds as $bid) {
+            if ($this->branchCanFulfill($items, $categoryMap, $stockByBranch[$bid] ?? [], $varietyStockByBranch[$bid] ?? [])) {
+                $fulfilling[] = $bid;
+            }
+        }
+
+        // Available in every branch: Mikocheni takes it, ready to be served
+        // straight from the branch queue without a care review.
+        $allFulfill = $fulfilling !== [] && count(array_diff($allBranchIds, $fulfilling)) === 0;
+
+        if ($allFulfill) {
+            return [
+                'branch_id' => BranchAccess::HEAD_QUARTERS_ID,
+                'status' => 'pending',
+                'all_branches' => true,
+            ];
+        }
+
+        // Otherwise the order goes to customer care at the branch that can
+        // hand it over, HQ first when it is one of them.
+        $chosen = in_array(BranchAccess::HEAD_QUARTERS_ID, $fulfilling, true)
+            ? BranchAccess::HEAD_QUARTERS_ID
+            : ($fulfilling[0] ?? BranchAccess::HEAD_QUARTERS_ID);
+
+        return [
+            'branch_id' => (int) $chosen,
+            'status' => \App\Services\OrderWorkflowService::CARE_STATUS,
+            'all_branches' => false,
+        ];
+    }
+
+    /**
+     * Can this one branch hand over every line of the order?
+     *
+     * @param array<int,array{product_id:int,quantity:int,volume:int,variant:string}> $items
+     * @param array<int,string> $categoryMap  product_id => product category
+     * @param array<int,int> $branchStock  product_id => qty
+     * @param array<int,array<int,array<string,int>>> $branchVarietyStock
+     */
+    private function branchCanFulfill(array $items, array $categoryMap, array $branchStock, array $branchVarietyStock): bool
+    {
+        // Track remaining variety availability per bucket so multiple lines don't
+        // over-commit the same bucket.
+        $remainingVariety = $branchVarietyStock;
+
+        foreach ($items as $item) {
+            $productId = (int) $item['product_id'];
+            $qty = (int) $item['quantity'];
+            $volume = (int) ($item['volume'] ?? 0);
+            $variant = trim((string) ($item['variant'] ?? ''));
+            $isVariety = !empty($remainingVariety[$productId]) && ($categoryMap[$productId] ?? '') === 'Oil Fragrance';
+
+            if ($isVariety) {
+                if ($volume <= 0) {
+                    return false;
+                }
+                $available = 0;
+                if ($variant !== '' && isset($remainingVariety[$productId][$volume][$variant])) {
+                    $available = (int) $remainingVariety[$productId][$volume][$variant];
+                } else {
+                    foreach (($remainingVariety[$productId][$volume] ?? []) as $v => $q) {
+                        $available += (int) $q;
+                        if ($variant === '' && $q > 0) {
+                            $variant = (string) $v;
+                        }
+                    }
+                }
+                if ($available < $qty) {
+                    return false;
+                }
+                // deduct tentatively
+                if ($variant !== '' && isset($remainingVariety[$productId][$volume][$variant])) {
+                    $remainingVariety[$productId][$volume][$variant] = (int) $remainingVariety[$productId][$volume][$variant] - $qty;
+                } else {
+                    $left = $qty;
+                    foreach (($remainingVariety[$productId][$volume] ?? []) as $v => $q) {
+                        $take = min($left, (int) $q);
+                        $remainingVariety[$productId][$volume][$v] = (int) $q - $take;
+                        $left -= $take;
+                        if ($left <= 0) break;
+                    }
+                }
+            } else {
+                $available = (int) ($branchStock[$productId] ?? 0);
+                if ($available < $qty) {
+                    return false;
+                }
+                $branchStock[$productId] = $available - $qty;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * What the company can offer for one product, independent of where it is
      * stocked. Every order is still recorded against Mikocheni HQ; other
      * shelves simply decide whether the product can be offered at all.
@@ -349,11 +508,9 @@ class OrderController extends Controller
             'items.*.variant' => 'nullable|string|max:32',
         ]);
 
-        // The website and the public mobile endpoint both land here. The
-        // request's branch_id is deliberately ignored: HQ is the only order
-        // destination a customer can use, even when the product came off a
-        // shelf at another branch.
-        $branchId = BranchAccess::HEAD_QUARTERS_ID;
+        // The website and the public mobile endpoint both land here. A
+        // branch_id sent by a customer is deliberately ignored: the destination
+        // is resolved from product availability across branches below.
 
         try {
             // 1. Create or find customer. The phone number is the identity,
@@ -489,6 +646,23 @@ class OrderController extends Controller
                 ];
             }
 
+            // Resolve destination branch by availability.
+            // - available in all branches => Mikocheni HQ, ready to be served (pending)
+            // - otherwise => a branch where product is available, to that branch's
+            //   customer care (awaiting_care)
+            $destinationItems = [];
+            foreach ($orderItems as $oi) {
+                $destinationItems[] = [
+                    'product_id' => (int) $oi['product_id'],
+                    'quantity' => (int) $oi['quantity'],
+                    'volume' => (int) ($oi['volume'] ?? 0),
+                    'variant' => (string) ($oi['variant'] ?? ''),
+                ];
+            }
+            $destination = $this->resolveOrderDestination($destinationItems, $categoryMap);
+            $branchId = (int) $destination['branch_id'];
+            $orderStatus = (string) $destination['status'];
+
             // 4. Generate order number (timestamp-based, no query)
             $orderNumber = 'ORD-' . date('YmdHis') . '-' . strtoupper(substr(uniqid(), -4));
 
@@ -497,9 +671,9 @@ class OrderController extends Controller
                 'order_number' => $orderNumber,
                 'branch_id' => $branchId,
                 'customer_id' => $customerId,
-                // A placed order is held for customer care at HQ:
-                // it is invisible to branch staff until care releases it.
-                'status' => \App\Services\OrderWorkflowService::CARE_STATUS,
+                // Routed by availability: all-branches => HQ pending; otherwise the
+                // fulfilling branch's customer care reviews it first.
+                'status' => $orderStatus,
                 'total' => $total,
                 'delivery_notes' => $validated['delivery_notes'] ?? null,
                 'payment_status' => 'unpaid',
@@ -548,7 +722,7 @@ class OrderController extends Controller
                         'id' => $order['id'] ?? null,
                         'order_number' => $order['order_number'] ?? $orderNumber,
                         'total' => $order['total'] ?? $total,
-                        'status' => $order['status'] ?? \App\Services\OrderWorkflowService::CARE_STATUS,
+                        'status' => $order['status'] ?? $orderStatus,
                     ],
                 ], 201);
             }
@@ -604,13 +778,11 @@ class OrderController extends Controller
         }
 
         // Fetch orders for this customer. Oldest first so the list reads
-        // as a history rather than jumping around between visits.
-        // Tracking is an HQ-module surface too: only Mikocheni orders are
-        // exposed, even when the same phone placed orders at other branches.
+        // as a history rather than jumping around between visits. Website
+        // orders are routed by product availability, so every branch is included.
         $rawOrders = $this->supabase->query('orders', [
             'select' => '*, branch:branches(name), items:order_items(*, product:products(name)), notes:order_notes(*)',
             'customer_id' => "eq.{$customer['id']}",
-            'branch_id' => 'eq.'.BranchAccess::HEAD_QUARTERS_ID,
             'order' => 'created_at.asc',
             'limit' => 10,
         ]);

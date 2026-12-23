@@ -123,6 +123,13 @@ class OrderSaleService
         }
 
         $saleNumber = $this->newSaleNumber();
+        $orderNumber = (string) ($order['order_number'] ?? '');
+        $notes = "Generated from order {$orderNumber} ({$trigger})";
+        // Website orders are marked in the note so a sale can be traced back to
+        // the website from the sales list and the daily sales record.
+        if (str_starts_with($orderNumber, 'ORD-')) {
+            $notes .= ' - from website';
+        }
 
         $saleData = [
             'sale_number' => $saleNumber,
@@ -138,7 +145,7 @@ class OrderSaleService
             'payment_summary' => $explicitSummary ?? ($isPaid
                 ? 'Paid' . ($methodLabel ? ' via ' . $methodLabel : '') . ' — TZS ' . number_format($total)
                 : 'Unpaid — outstanding TZS ' . number_format($total)),
-            'notes' => "Generated from order {$order['order_number']} ({$trigger})",
+            'notes' => $notes,
             'created_at' => $now,
             'updated_at' => $now,
         ];

@@ -95,7 +95,12 @@
                     <tbody>
                         @forelse($group['sales'] as $sale)
                             <tr class="border-t hover:bg-gray-50">
-                                <td class="py-3 px-4 font-medium">{{ $sale->sale_number ?? '—' }}</td>
+                                <td class="py-3 px-4 font-medium">
+                                    {{ $sale->sale_number ?? '—' }}
+                                    @if(str_contains(strtolower((string) ($sale->notes ?? '')), 'from website'))
+                                        <span class="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-800"><i class="fas fa-globe"></i> From Website</span>
+                                    @endif
+                                </td>
                                 <td class="px-4 text-gray-500">{{ $sale->cashier?->name ?? '—' }}</td>
                                 <td class="px-4 text-right text-gray-500">{{ $sale->items_count ?? 0 }}</td>
                                 <td class="px-4 text-right font-medium text-green-700">TZS {{ number_format($sale->total ?? 0) }}</td>
