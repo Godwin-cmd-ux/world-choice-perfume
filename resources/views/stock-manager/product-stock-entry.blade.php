@@ -224,6 +224,10 @@ function onCategoryChange() {
 
     if (!isOilFragrance()) {
         collapseToSingleLine();
+    } else {
+        document.querySelectorAll('#item-lines [data-item-line] [data-field="selling_price"]').forEach(function (input) {
+            input.value = '';
+        });
     }
 
     document.querySelectorAll('#item-lines [data-item-line]').forEach(function (line) {
@@ -347,13 +351,17 @@ function formatTzs(value) {
     return 'TZS ' + num.toLocaleString('en-US');
 }
 
+function shouldUseProductSellingPrice() {
+    return currentCategory() !== '' && !isOilFragrance();
+}
+
 function updateProductSellingPriceDisplay() {
     const display = document.getElementById('product-selling-price-display');
     const valueEl = document.getElementById('product-selling-price-value');
     if (!display || !valueEl) return;
 
     const product = selectedProduct();
-    if (!product) {
+    if (!product || !shouldUseProductSellingPrice()) {
         display.classList.add('hidden');
         valueEl.textContent = '-';
         return;
@@ -369,6 +377,9 @@ function updateProductSellingPriceDisplay() {
 }
 
 function applyProductSellingPriceToLines(force) {
+    if (!shouldUseProductSellingPrice()) {
+        return;
+    }
     const product = selectedProduct();
     if (!product || product.selling_price === null || product.selling_price === undefined || product.selling_price === '') {
         return;
@@ -408,7 +419,7 @@ function addItemLine(values) {
     setLineValue(line, 'bottle_volume', values.bottle_volume);
     setLineValue(line, 'selling_price', values.selling_price);
 
-    if (values.selling_price === undefined || values.selling_price === null || values.selling_price === '') {
+    if (shouldUseProductSellingPrice() && (values.selling_price === undefined || values.selling_price === null || values.selling_price === '')) {
         const product = selectedProduct();
         if (product && product.selling_price !== null && product.selling_price !== undefined && product.selling_price !== '') {
             setLineValue(line, 'selling_price', product.selling_price);
