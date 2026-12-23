@@ -657,11 +657,17 @@ class SaleController extends Controller
             abort(404);
         }
 
+        // The daily sales report lists every sale of the branch, so a row
+        // must open even when another cashier rang it up. Anything outside the
+        // branch being worked in stays closed.
         if ($inCrossBranch) {
             if ((int) ($sale['branch_id'] ?? 0) !== $this->scope->activeBranchId()) {
                 abort(403);
             }
-        } elseif ($sale['cashier_id'] != $supabaseUserId) {
+        } elseif (
+            $sale['cashier_id'] != $supabaseUserId
+            && (int) ($sale['branch_id'] ?? 0) !== (int) ($user->branch_id ?? 0)
+        ) {
             abort(403);
         }
 
