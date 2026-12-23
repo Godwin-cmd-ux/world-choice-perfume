@@ -39,7 +39,7 @@
                     <div class="grid grid-cols-2 gap-3">
                         <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category', $product->category) === 'Oil Fragrance' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
                             <input type="radio" name="category" value="Oil Fragrance" {{ old('category', $product->category) === 'Oil Fragrance' ? 'checked' : '' }} required
-                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500">
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
                             <div>
                                 <p class="text-sm font-medium text-gray-700">Oil Fragrance</p>
                                 <p class="text-[11px] text-gray-400">Custom oil-based fragrances</p>
@@ -47,10 +47,26 @@
                         </label>
                         <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category', $product->category) === 'Brand Perfume' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
                             <input type="radio" name="category" value="Brand Perfume" {{ old('category', $product->category) === 'Brand Perfume' ? 'checked' : '' }} required
-                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500">
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
                             <div>
                                 <p class="text-sm font-medium text-gray-700">Brand Perfume</p>
                                 <p class="text-[11px] text-gray-400">Branded perfume products</p>
+                            </div>
+                        </label>
+                        <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category', $product->category) === 'Topwear' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
+                            <input type="radio" name="category" value="Topwear" {{ old('category', $product->category) === 'Topwear' ? 'checked' : '' }} required
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
+                            <div>
+                                <p class="text-sm font-medium text-gray-700">Topwear</p>
+                                <p class="text-[11px] text-gray-400">Topwear products</p>
+                            </div>
+                        </label>
+                        <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category', $product->category) === 'Accessories' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
+                            <input type="radio" name="category" value="Accessories" {{ old('category', $product->category) === 'Accessories' ? 'checked' : '' }} required
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
+                            <div>
+                                <p class="text-sm font-medium text-gray-700">Accessories</p>
+                                <p class="text-[11px] text-gray-400">Accessory products</p>
                             </div>
                         </label>
                     </div>
@@ -82,33 +98,9 @@
                     @endif
                 </div>
 
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                    @php
-                        $selectedCategories = old('sex_category');
-                        if (is_null($selectedCategories)) {
-                            $selectedCategories = array_filter(array_map('trim', explode(',', (string) ($product->sex_category ?? ''))));
-                        }
-                        $selectedCategories = (array) $selectedCategories;
-                    @endphp
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
-                        @foreach(['male' => 'Male', 'female' => 'Female', 'unisex' => 'Unisex', 'topwear' => 'Topwear', 'accessories' => 'Accessories'] as $value => $label)
-                            <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-                                <input type="checkbox" name="sex_category[]" value="{{ $value }}"
-                                    {{ in_array($value, $selectedCategories) ? 'checked' : '' }}
-                                    class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500">
-                                <span>{{ $label }}</span>
-                            </label>
-                        @endforeach
-                    </div>
-                    <p class="text-[11px] text-gray-400 mt-1">Select one or more categories. Helps customers filter products on the website shop.</p>
-                    @error('sex_category') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                    @error('sex_category.*') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-
-                <div>
+                <div id="fundamental-ingredient-wrap">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Fundamental Ingredient</label>
-                    <select name="fundamental_ingredient"
+                    <select id="fundamental-ingredient" name="fundamental_ingredient"
                         class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 @error('fundamental_ingredient') border-red-500 @enderror">
                         <option value="">Select an ingredient</option>
                         @foreach(['Floral', 'Fresh/Citrus', 'Wood', 'Amber/Spicy', 'Fruity', 'Oud', 'Gourmand', 'Aromatic'] as $ingredient)
@@ -163,4 +155,27 @@
         </div>
     </div>
 </div>
+@push('scripts')
+<script>
+    // Hide Fundamental Ingredient when Topwear or Accessories is selected.
+    (function () {
+        const wrap = document.getElementById('fundamental-ingredient-wrap');
+        const select = document.getElementById('fundamental-ingredient');
+        const radios = document.querySelectorAll('.category-radio');
+        if (!wrap || !select || !radios.length) return;
+
+        function syncFundamentalIngredient() {
+            const checked = document.querySelector('.category-radio:checked');
+            const value = checked ? checked.value : '';
+            const hide = value === 'Topwear' || value === 'Accessories';
+            wrap.style.display = hide ? 'none' : '';
+            select.disabled = hide;
+            if (hide) select.value = '';
+        }
+
+        radios.forEach(r => r.addEventListener('change', syncFundamentalIngredient));
+        syncFundamentalIngredient();
+    })();
+</script>
+@endpush
 @endsection

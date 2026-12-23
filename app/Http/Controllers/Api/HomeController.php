@@ -61,13 +61,17 @@ class HomeController extends Controller
 
             // Product images per sex category, for the category cards.
             $categoryProducts = collect($this->supabase->query('products', [
-                'select' => 'sex_category,images:product_images(*)',
+                'select' => 'category,sex_category,images:product_images(*)',
                 'is_active' => 'eq.true',
                 'order' => 'created_at.desc',
             ]));
             foreach ($categoryProducts as $p) {
                 $cats = array_filter(array_map('trim', explode(',', strtolower((string) ($p['sex_category'] ?? '')))));
-                foreach ($cats as $cat) {
+                $mainCategory = strtolower(trim((string) ($p['category'] ?? '')));
+                if ($mainCategory !== '' && isset($categoryImages[$mainCategory])) {
+                    $cats[] = $mainCategory;
+                }
+                foreach (array_unique($cats) as $cat) {
                     if (! isset($categoryImages[$cat])) {
                         continue;
                     }

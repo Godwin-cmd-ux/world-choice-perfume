@@ -105,7 +105,7 @@
             <aside class="w-full lg:w-72 flex-shrink-0">
                 @php
                     $sexOptions = ['male' => 'Male', 'female' => 'Female', 'unisex' => 'Unisex', 'topwear' => 'Topwear', 'accessories' => 'Accessories'];
-                    $typeOptions = ['Oil Fragrance' => 'Oil Fragrance', 'Brand Perfume' => 'Brand Perfume'];
+                    $typeOptions = ['Oil Fragrance' => 'Oil Fragrance', 'Brand Perfume' => 'Brand Perfume', 'Topwear' => 'Topwear', 'Accessories' => 'Accessories'];
                     $scentOptions = ['Floral', 'Fresh/Citrus', 'Wood', 'Amber/Spicy', 'Fruity', 'Oud', 'Gourmand', 'Aromatic'];
                 @endphp
                 <div class="bg-dark-800/50 border border-dark-600 rounded-2xl p-4 sticky top-28 space-y-2.5">

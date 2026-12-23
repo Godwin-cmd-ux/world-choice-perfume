@@ -114,7 +114,7 @@ class ProductController extends Controller
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
-            'category' => 'required|in:Oil Fragrance,Brand Perfume',
+            'category' => 'required|in:Oil Fragrance,Brand Perfume,Topwear,Accessories',
             'sex_category' => 'nullable|array',
             'sex_category.*' => 'in:male,female,unisex,topwear,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
@@ -133,19 +133,21 @@ class ProductController extends Controller
         ]);
 
         $category = $validated['category'];
+        $sexCategory = !empty($validated['sex_category']) ? implode(',', $validated['sex_category']) : null;
+        $fundamentalIngredient = in_array($category, ['Topwear', 'Accessories'], true)
+            ? null
+            : ($validated['fundamental_ingredient'] ?? null);
 
         // SupabaseService writes to the same products table in both modes.
         // There is no second Eloquent copy to keep in sync: the old mirror here
         // created a second, visible product row on the live site.
-        $sexCategory = !empty($validated['sex_category']) ? implode(',', $validated['sex_category']) : null;
-
         $product = $this->supabase->insert('products', [
             'name' => $validated['name'],
             'description' => $validated['description'] ?? null,
             'brand' => $validated['brand'] ?? null,
             'category' => $category,
             'sex_category' => $sexCategory,
-            'fundamental_ingredient' => $validated['fundamental_ingredient'] ?? null,
+            'fundamental_ingredient' => $fundamentalIngredient,
             'is_active' => true,
             'created_at' => now()->toIso8601String(),
             'updated_at' => now()->toIso8601String(),
@@ -242,7 +244,7 @@ class ProductController extends Controller
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
-            'category' => 'required|in:Oil Fragrance,Brand Perfume',
+            'category' => 'required|in:Oil Fragrance,Brand Perfume,Topwear,Accessories',
             'sex_category' => 'nullable|array',
             'sex_category.*' => 'in:male,female,unisex,topwear,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
@@ -262,6 +264,9 @@ class ProductController extends Controller
         $validated['is_active'] = $request->boolean('is_active');
         $validated['updated_at'] = now()->toIso8601String();
         $validated['sex_category'] = !empty($validated['sex_category']) ? implode(',', $validated['sex_category']) : null;
+        if (in_array($validated['category'] ?? '', ['Topwear', 'Accessories'], true)) {
+            $validated['fundamental_ingredient'] = null;
+        }
 
         // Only persist the product's own data columns — prices live on the
         // product_costs row, and file uploads/timestamps are not columns.

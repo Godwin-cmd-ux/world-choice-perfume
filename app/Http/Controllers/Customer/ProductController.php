@@ -319,6 +319,11 @@ class ProductController extends Controller
         if ($request->sex_category) {
             $sexCategory = $request->sex_category;
             $stockCollection = $stockCollection->filter(function ($item) use ($sexCategory) {
+                $productCategory = $item['product']['category'] ?? null;
+                if ($productCategory === $sexCategory) {
+                    return true;
+                }
+
                 $value = $item['product']['sex_category'] ?? null;
                 if (! $value) {
                     return false;

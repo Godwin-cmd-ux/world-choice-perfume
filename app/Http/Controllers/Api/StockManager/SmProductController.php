@@ -79,7 +79,7 @@ class SmProductController extends SmBaseController
         return response()->json([
             'brands' => $this->registeredBrandNames(),
             'fundamentalIngredients' => self::FUNDAMENTAL_INGREDIENTS,
-            'categories' => ['Oil Fragrance', 'Brand Perfume'],
+            'categories' => ['Oil Fragrance', 'Brand Perfume', 'Topwear', 'Accessories'],
             'sexCategories' => ['male', 'female', 'unisex', 'topwear', 'accessories'],
             // Unit cost is only shown to HQ Mikocheni / Super Admin; selling
             // price is editable by every product manager.
@@ -104,7 +104,7 @@ class SmProductController extends SmBaseController
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
-            'category' => 'required|in:Oil Fragrance,Brand Perfume',
+            'category' => 'required|in:Oil Fragrance,Brand Perfume,Topwear,Accessories',
             'sex_category' => 'nullable|array',
             'sex_category.*' => 'in:male,female,unisex,topwear,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
@@ -117,6 +117,9 @@ class SmProductController extends SmBaseController
 
         $category = $validated['category'];
         $sexCategory = !empty($validated['sex_category']) ? implode(',', $validated['sex_category']) : null;
+        $fundamentalIngredient = in_array($category, ['Topwear', 'Accessories'], true)
+            ? null
+            : ($validated['fundamental_ingredient'] ?? null);
         $canManageUnitCosts = ProductCostService::canManageUnitCosts($this->user($request));
 
         $product = $this->supabase->insert('products', [
@@ -125,7 +128,7 @@ class SmProductController extends SmBaseController
             'brand' => $validated['brand'] ?? null,
             'category' => $category,
             'sex_category' => $sexCategory,
-            'fundamental_ingredient' => $validated['fundamental_ingredient'] ?? null,
+            'fundamental_ingredient' => $fundamentalIngredient,
             'is_active' => true,
             'created_at' => now()->toIso8601String(),
             'updated_at' => now()->toIso8601String(),
@@ -141,7 +144,7 @@ class SmProductController extends SmBaseController
                 'brand' => $validated['brand'] ?? null,
                 'category' => $category,
                 'sex_category' => $sexCategory,
-                'fundamental_ingredient' => $validated['fundamental_ingredient'] ?? null,
+                'fundamental_ingredient' => $fundamentalIngredient,
             ]);
         }
 
@@ -231,7 +234,7 @@ class SmProductController extends SmBaseController
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'brand' => ['nullable', Rule::in($brands)],
-            'category' => 'required|in:Oil Fragrance,Brand Perfume',
+            'category' => 'required|in:Oil Fragrance,Brand Perfume,Topwear,Accessories',
             'sex_category' => 'nullable|array',
             'sex_category.*' => 'in:male,female,unisex,topwear,accessories',
             'fundamental_ingredient' => 'nullable|in:'.implode(',', self::FUNDAMENTAL_INGREDIENTS),
@@ -247,6 +250,9 @@ class SmProductController extends SmBaseController
         $validated['is_active'] = $request->boolean('is_active');
         $validated['updated_at'] = now()->toIso8601String();
         $validated['sex_category'] = !empty($validated['sex_category']) ? implode(',', $validated['sex_category']) : null;
+        if (in_array($validated['category'] ?? '', ['Topwear', 'Accessories'], true)) {
+            $validated['fundamental_ingredient'] = null;
+        }
 
         // Prices live on the product_costs row, not in the products table.
         $productData = collect($validated)->except(['images', 'updated_at', 'selling_price', 'unit_cost'])->all();

@@ -40,7 +40,7 @@
                     <div class="grid grid-cols-2 gap-3">
                         <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category') === 'Oil Fragrance' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
                             <input type="radio" name="category" value="Oil Fragrance" {{ old('category') === 'Oil Fragrance' ? 'checked' : '' }} required
-                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500">
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
                             <div>
                                 <p class="text-sm font-medium text-gray-700">Oil Fragrance</p>
                                 <p class="text-[11px] text-gray-400">Custom oil-based fragrances</p>
@@ -48,10 +48,26 @@
                         </label>
                         <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category') === 'Brand Perfume' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
                             <input type="radio" name="category" value="Brand Perfume" {{ old('category') === 'Brand Perfume' ? 'checked' : '' }} required
-                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500">
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
                             <div>
                                 <p class="text-sm font-medium text-gray-700">Brand Perfume</p>
                                 <p class="text-[11px] text-gray-400">Branded perfume products</p>
+                            </div>
+                        </label>
+                        <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category') === 'Topwear' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
+                            <input type="radio" name="category" value="Topwear" {{ old('category') === 'Topwear' ? 'checked' : '' }} required
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
+                            <div>
+                                <p class="text-sm font-medium text-gray-700">Topwear</p>
+                                <p class="text-[11px] text-gray-400">Topwear products</p>
+                            </div>
+                        </label>
+                        <label class="flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all {{ old('category') === 'Accessories' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300' }}">
+                            <input type="radio" name="category" value="Accessories" {{ old('category') === 'Accessories' ? 'checked' : '' }} required
+                                class="w-4 h-4 text-emerald-600 focus:ring-emerald-500 category-radio">
+                            <div>
+                                <p class="text-sm font-medium text-gray-700">Accessories</p>
+                                <p class="text-[11px] text-gray-400">Accessory products</p>
                             </div>
                         </label>
                     </div>
@@ -81,23 +97,6 @@
                             <p class="text-[11px] text-gray-500 mt-1">Assigned by HQ Mikocheni. The product appears in their Unit Costs queue after you save it.</p>
                         </div>
                     @endif
-                </div>
-
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
-                        @foreach(['male' => 'Male', 'female' => 'Female', 'unisex' => 'Unisex', 'topwear' => 'Topwear', 'accessories' => 'Accessories'] as $value => $label)
-                            <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-                                <input type="checkbox" name="sex_category[]" value="{{ $value }}"
-                                    {{ in_array($value, (array) old('sex_category', [])) ? 'checked' : '' }}
-                                    class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500">
-                                <span>{{ $label }}</span>
-                            </label>
-                        @endforeach
-                    </div>
-                    <p class="text-[11px] text-gray-400 mt-1">Select one or more categories. Helps customers filter products on the website shop.</p>
-                    @error('sex_category') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                    @error('sex_category.*') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
@@ -142,6 +141,26 @@
         button.disabled = true;
         button.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Creating...';
     });
+
+    // Hide Fundamental Ingredient when Topwear or Accessories is selected.
+    (function () {
+        const wrap = document.getElementById('fundamental-ingredient-wrap');
+        const select = document.getElementById('fundamental-ingredient');
+        const radios = document.querySelectorAll('.category-radio');
+        if (!wrap || !select || !radios.length) return;
+
+        function syncFundamentalIngredient() {
+            const checked = document.querySelector('.category-radio:checked');
+            const value = checked ? checked.value : '';
+            const hide = value === 'Topwear' || value === 'Accessories';
+            wrap.style.display = hide ? 'none' : '';
+            select.disabled = hide;
+            if (hide) select.value = '';
+        }
+
+        radios.forEach(r => r.addEventListener('change', syncFundamentalIngredient));
+        syncFundamentalIngredient();
+    })();
 </script>
 @endpush
 @endsection
