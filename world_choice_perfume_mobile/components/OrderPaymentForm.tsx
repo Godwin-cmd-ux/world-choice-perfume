@@ -144,7 +144,7 @@ export const OrderPaymentForm = forwardRef<OrderPaymentHandle, Props>(function O
             </View>
           ))}
           <Pressable
-            onPress={() => setRows((prev) => [...prev, { method: 'mobile_payment', amount: '' }])}
+            onPress={() => setRows((prev) => [...prev, { method: 'mpesa', amount: '' }])}
             style={styles.addBtn}
             accessibilityRole="button"
           >

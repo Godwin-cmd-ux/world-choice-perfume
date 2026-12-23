@@ -130,6 +130,8 @@ class CcSalesController extends CcBaseController
             'items.*.volume' => 'nullable|integer',
             'items.*.variant' => 'nullable|string|max:32',
             'sale_type' => 'required|in:retail,wholesale',
+            'sale_date' => 'nullable|date_format:Y-m-d',
+            'delay_reason' => 'nullable|string|max:500',
         ]);
 
         try {

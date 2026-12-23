@@ -83,8 +83,6 @@
                         <option value="nmb" @selected(old('payments.0.method') === 'nmb')>NMB</option>
                         <option value="mpesa" @selected(old('payments.0.method') === 'mpesa')>M-PESA</option>
                         <option value="mix_by_yas" @selected(old('payments.0.method') === 'mix_by_yas')>MIX BY YAS</option>
-                        <option value="bank_transfer" @selected(old('payments.0.method') === 'bank_transfer')>Bank Transfer</option>
-                        <option value="mobile_payment" @selected(old('payments.0.method') === 'mobile_payment')>Mobile Payment</option>
                     </select>
                 </div>
             </div>
@@ -99,8 +97,6 @@
                             <option value="nmb">NMB</option>
                             <option value="mpesa">M-PESA</option>
                             <option value="mix_by_yas">MIX BY YAS</option>
-                            <option value="bank_transfer">Bank Transfer</option>
-                            <option value="mobile_payment">Mobile Payment</option>
                         </select>
                         <input type="number" name="payments[0][amount]" step="0.01" min="0" placeholder="Amount" class="pay-row-amount flex-1 px-3 py-2 border rounded-lg text-sm" oninput="payRefresh()">
                         <input type="text" name="payments[0][reference]" placeholder="Reference (optional)" class="flex-1 px-3 py-2 border rounded-lg text-sm">

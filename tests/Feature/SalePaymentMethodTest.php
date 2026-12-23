@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
- * The sale checkout offers the shop's real means of payment (Cash, CRDB, NMB,
- * M-PESA, MIX BY YAS, bank transfer, mobile payment). Every one of them must
- * pass validation and land on the sale as its payment method and summary.
+ * The sale checkout offers the shop's five channels (Cash, CRDB, NMB,
+ * M-PESA, MIX BY YAS). Every one of them must pass validation and land on the
+ * sale as its payment method and summary.
  */
 class SalePaymentMethodTest extends TestCase
 {
@@ -120,6 +120,12 @@ class SalePaymentMethodTest extends TestCase
 
     public function test_every_offered_payment_method_is_stored_on_the_sale(): void
     {
+        $this->assertSame(
+            ['cash', 'crdb', 'nmb', 'mpesa', 'mix_by_yas'],
+            array_keys(SalePaymentService::options()),
+            'the checkout must offer exactly the five shop channels'
+        );
+
         foreach (array_keys(SalePaymentService::options()) as $method) {
             $this->fakeSupabase();
             SupabaseService::clearCache();

@@ -63,6 +63,9 @@
             <h3 class="font-semibold mb-3">Payment Info</h3>
             <div class="space-y-2 text-sm">
                 <div class="flex justify-between"><span class="text-gray-500">Method:</span><span>{{ ucfirst(str_replace('_', ' ', $sale->payment_method ?? '—')) }}</span></div>
+                @if(!empty($sale->delay_reason))
+                    <div class="flex justify-between"><span class="text-gray-500">Delay reason:</span><span>{{ $sale->delay_reason }}</span></div>
+                @endif
                 <div class="flex justify-between"><span class="text-gray-500">Summary:</span><span class="text-xs">{{ $sale->payment_summary ?? '—' }}</span></div>
                 <div class="flex justify-between"><span class="text-gray-500">Type:</span><span class="capitalize">{{ $sale->sale_type ?? 'retail' }}</span></div>
             </div>

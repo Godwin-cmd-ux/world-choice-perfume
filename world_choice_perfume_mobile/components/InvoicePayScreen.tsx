@@ -300,7 +300,7 @@ export function InvoicePayScreen({
                     </View>
                   ))}
                   <Pressable
-                    onPress={() => setRows((prev) => [...prev, { method: 'mobile_payment', amount: '', reference: '' }])}
+                    onPress={() => setRows((prev) => [...prev, { method: 'mpesa', amount: '', reference: '' }])}
                     style={styles.addRow}
                     accessibilityRole="button"
                   >

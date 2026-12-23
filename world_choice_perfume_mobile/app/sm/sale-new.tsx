@@ -9,6 +9,7 @@ import { BUTTON, COLORS, RADIUS, SM_ACCENT } from '../../lib/theme';
 import { smMenu } from '../../components/smsidebar';
 import { SaleSteps, StepFooter } from '../../components/salewizard';
 import { lineSellable, productSellable, volumeSellable } from '../../lib/saleRules';
+import { PAYMENT_METHODS, shopToday, type PaymentMethod } from '../../lib/orderPayment';
 
 interface Line {
   key: string;
@@ -48,10 +49,11 @@ export default function SmSaleNew() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [createBill, setCreateBill] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'single' | 'multi'>('single');
-  const [method, setMethod] = useState<'cash' | 'bank_transfer' | 'mobile_payment'>('cash');
-  const [cashAmount, setCashAmount] = useState('');
-  const [bankAmount, setBankAmount] = useState('');
-  const [mobileAmount, setMobileAmount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [splitAmounts, setSplitAmounts] = useState<Partial<Record<PaymentMethod, string>>>({});
+  const [saleDate, setSaleDate] = useState(shopToday());
+  const [todayDate] = useState(shopToday());
+  const [delayReason, setDelayReason] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -133,18 +135,18 @@ export default function SmSaleNew() {
 
   const payments: NonNullable<SmSaleFields['payments']> =
     paymentMode === 'multi'
-      ? ([
-          cashAmount ? { method: 'cash', amount: Number(cashAmount) } : null,
-          bankAmount ? { method: 'bank_transfer', amount: Number(bankAmount) } : null,
-          mobileAmount ? { method: 'mobile_payment', amount: Number(mobileAmount) } : null,
-        ].filter(Boolean) as NonNullable<SmSaleFields['payments']>)
+      ? PAYMENT_METHODS.map((m) => ({
+          method: m.key,
+          amount: Number(splitAmounts[m.key] || 0),
+        })).filter((p) => p.amount > 0)
       : [{ method }];
 
   const paymentTotal = payments.reduce((sum, p) => sum + Number(p.amount ?? (paymentMode === 'single' ? subtotal : 0)), 0);
 
   const canSubmit =
     lines.length > 0 &&
-    (createBill ? customerPhone.trim().length > 0 : payments.length > 0 && (paymentMode === 'single' || Math.abs(paymentTotal - subtotal) < 0.01));
+    (createBill ? customerPhone.trim().length > 0 : payments.length > 0 && (paymentMode === 'single' || Math.abs(paymentTotal - subtotal) < 0.01)) &&
+    (saleDate.trim() === todayDate || delayReason.trim().length > 0);
 
   // Forward moves are one step at a time; going back is always free.
   const goToStep = (next: number) => {
@@ -192,6 +194,8 @@ export default function SmSaleNew() {
       const fields: SmSaleFields = {
         customer_name: customerName || undefined,
         customer_phone: customerPhone || undefined,
+        sale_date: saleDate.trim() || undefined,
+        delay_reason: saleDate.trim() !== todayDate ? (delayReason.trim() || undefined) : undefined,
         ...(createBill ? { create_bill: true } : { payment_mode: paymentMode, payments }),
         sale_type: saleType,
         items: lines.map((l) => ({
@@ -374,6 +378,26 @@ export default function SmSaleNew() {
           {step === 3 ? (
             <>
               <GroupLabel>Payment</GroupLabel>
+              <GroupLabel>Sale date</GroupLabel>
+              <AuthField
+                label="Sale date (YYYY-MM-DD)"
+                value={saleDate}
+                onChangeText={setSaleDate}
+                placeholder={todayDate}
+                icon="calendar-outline"
+              />
+              <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
+                Today is {todayDate}. Enter an earlier date to record a sale for that day; then give the reason for the delay.
+              </Text>
+              {saleDate.trim() !== todayDate ? (
+                <AuthField
+                  label="Reason for delay (required)"
+                  value={delayReason}
+                  onChangeText={setDelayReason}
+                  placeholder="Why was this sale recorded late?"
+                  icon="document-text-outline"
+                />
+              ) : null}
           <ChipRow>
             <Chip label="Pay now" active={!createBill} onPress={() => setCreateBill(false)} />
             <Chip label="Create bill" active={createBill} onPress={() => setCreateBill(true)} />
@@ -395,15 +419,23 @@ export default function SmSaleNew() {
           </ChipRow>
           {paymentMode === 'single' ? (
             <ChipRow>
-              <Chip label="Cash" active={method === 'cash'} onPress={() => setMethod('cash')} />
-              <Chip label="Bank transfer" active={method === 'bank_transfer'} onPress={() => setMethod('bank_transfer')} />
-              <Chip label="Mobile money" active={method === 'mobile_payment'} onPress={() => setMethod('mobile_payment')} />
+              {PAYMENT_METHODS.map((m) => (
+                <Chip key={m.key} label={m.label} active={method === m.key} onPress={() => setMethod(m.key)} />
+              ))}
             </ChipRow>
           ) : (
             <>
-              <AuthField label="Cash amount" value={cashAmount} onChangeText={setCashAmount} placeholder="0" icon="cash-outline" keyboardType="numeric" />
-              <AuthField label="Bank transfer amount" value={bankAmount} onChangeText={setBankAmount} placeholder="0" icon="business-outline" keyboardType="numeric" />
-              <AuthField label="Mobile money amount" value={mobileAmount} onChangeText={setMobileAmount} placeholder="0" icon="phone-portrait-outline" keyboardType="numeric" />
+              {PAYMENT_METHODS.map((m) => (
+                <AuthField
+                  key={m.key}
+                  label={`${m.label} amount`}
+                  value={splitAmounts[m.key] ?? ''}
+                  onChangeText={(v) => setSplitAmounts((prev) => ({ ...prev, [m.key]: v }))}
+                  placeholder="0"
+                  icon={m.key === 'cash' ? 'cash-outline' : m.key === 'crdb' || m.key === 'nmb' ? 'business-outline' : 'phone-portrait-outline'}
+                  keyboardType="numeric"
+                />
+              ))}
               {paymentMode === 'multi' && Math.abs(paymentTotal - subtotal) >= 0.01 && lines.length > 0 ? (
                 <Banner kind="error" message={`Payment breakdown (${formatMoney(paymentTotal)}) must equal the sale total (${formatMoney(subtotal)}).`} />
               ) : null}

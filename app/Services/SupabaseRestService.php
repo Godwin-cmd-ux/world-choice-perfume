@@ -601,7 +601,7 @@ class SupabaseRestService
             'sales' => [
                 'sale_number','branch_id','cashier_id','customer_id','subtotal',
                 'discount','total','payment_status','sale_type','notes','created_at','updated_at',
-                'supplier','payment_method','payment_summary',
+                'supplier','payment_method','payment_summary','delay_reason',
             ],
             'sale_items' => [
                 'sale_id','product_id','quantity','unit_price','unit_cost','total',

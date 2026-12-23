@@ -208,6 +208,31 @@
                 </div>
                 <p id="payment-mismatch" class="hidden text-xs text-red-500"><i class="fas fa-exclamation-triangle mr-1"></i> Payment total must equal the sale total.</p>
             </div>
+
+            <div class="mt-5 pt-4 border-t space-y-3">
+                <div>
+                    <label for="saleDate" class="block text-sm font-medium text-gray-700 mb-1">Sale date</label>
+                    <input type="date" id="saleDate" name="sale_date" max="{{ \App\Support\BusinessDay::now()->toDateString() }}"
+                        value="{{ old('sale_date', \App\Support\BusinessDay::now()->toDateString()) }}"
+                        onchange="toggleDelayReason()"
+                        class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-{{ $accent }}-500 @error('sale_date') border-red-500 @enderror">
+                    <p class="text-xs text-gray-400 mt-1">Select a past date to record a sale for an earlier day. Leave today's date for a normal sale.</p>
+                    @error('sale_date') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+                @php
+                    $saleDateDefault = \App\Support\BusinessDay::now()->toDateString();
+                    $saleDateValue = old('sale_date', $saleDateDefault);
+                    $delayReasonShown = old('delay_reason') || ($saleDateValue !== '' && $saleDateValue !== $saleDateDefault);
+                @endphp
+                <div id="delayReasonWrap" class="{{ $delayReasonShown ? '' : 'hidden' }}">
+                    <label for="delayReason" class="block text-sm font-medium text-gray-700 mb-1">Reason for delay</label>
+                    <input type="text" id="delayReason" name="delay_reason" maxlength="500" value="{{ old('delay_reason') }}"
+                        placeholder="Why was this sale recorded late?"
+                        class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-{{ $accent }}-500 @error('delay_reason') border-red-500 @enderror">
+                    <p class="text-xs text-gray-400 mt-1">Required when the sale date is not today.</p>
+                    @error('delay_reason') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+            </div>
         </div>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
@@ -232,4 +257,16 @@
 
 @push('scripts')
 @include('partials.sale-script', ['accent' => $accent, 'hasDiscount' => $hasDiscount ?? false])
+<script>
+function toggleDelayReason() {
+    var date = document.getElementById('saleDate');
+    var wrap = document.getElementById('delayReasonWrap');
+    var reason = document.getElementById('delayReason');
+    if (!date || !wrap || !reason) return;
+    var past = date.value !== '' && date.value !== date.max;
+    wrap.classList.toggle('hidden', !past);
+    if (!past) reason.value = '';
+}
+document.addEventListener('DOMContentLoaded', toggleDelayReason);
+</script>
 @endpush

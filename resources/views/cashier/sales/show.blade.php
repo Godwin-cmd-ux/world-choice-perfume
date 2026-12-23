@@ -40,6 +40,9 @@
                 <div class="flex justify-between"><span>Notes:</span><span>{{ $sale->notes }}</span></div>
             @endif
             <div class="flex justify-between"><span>Payment:</span><span class="text-sm">{{ $sale->payment_summary ?? str_replace('_', ' ', ucfirst($sale->payment_method ?? 'N/A')) }}</span></div>
+            @if(!empty($sale->delay_reason))
+                <div class="flex justify-between"><span>Delay reason:</span><span class="text-sm">{{ $sale->delay_reason }}</span></div>
+            @endif
             <div class="flex justify-between"><span>Status:</span>
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold {{ $fsClass }}">{{ \App\Services\Invoices\InvoicePaymentService::statusLabel($fs) }}</span>
             </div>

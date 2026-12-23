@@ -30,6 +30,9 @@
                 <div class="flex justify-between"><span>Notes:</span><span>{{ $sale->notes }}</span></div>
             @endif
             <div class="flex justify-between"><span>Payment:</span><span class="text-sm">{{ $sale->payment_summary ?? str_replace('_', ' ', ucfirst($sale->payment_method ?? 'N/A')) }}</span></div>
+            @if(!empty($sale->delay_reason))
+                <div class="flex justify-between"><span>Delay reason:</span><span class="text-sm">{{ $sale->delay_reason }}</span></div>
+            @endif
             <div class="flex justify-between"><span>Customer:</span><span>{{ $sale->customer->name ?? 'Walk-in' }}</span></div>
             @if(!empty($sale->customer->phone))<div class="flex justify-between"><span>Phone:</span><span>{{ $sale->customer->phone }}</span></div>@endif
         </div>

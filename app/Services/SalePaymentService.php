@@ -10,11 +10,18 @@ namespace App\Services;
  *  - single: one method, the whole amount due is paid with it;
  *  - multi:  one row per method with an amount, and the rows must add up to
  *            the amount due (within 0.01);
- *  - methods: cash, crdb, nmb, mpesa, mix_by_yas;
+ *  - offered methods: cash, crdb, nmb, mpesa, mix_by_yas (old bank_transfer /
+ *    mobile_payment keys stay accepted so existing records and older app builds work);
  *  - summary: "Cash 45,000, M-PESA 10,000" (method label + amount).
  */
 class SalePaymentService
 {
+    /** The five channels the shop offers on every payment form. */
+    public const OFFERED_METHODS = ['cash', 'crdb', 'nmb', 'mpesa', 'mix_by_yas'];
+
+    /** Old keys kept only so stored records and older app builds stay valid. */
+    public const LEGACY_METHODS = ['bank_transfer', 'mobile_payment'];
+
     public const METHODS = ['cash', 'crdb', 'nmb', 'mpesa', 'mix_by_yas', 'bank_transfer', 'mobile_payment'];
 
     /**
@@ -30,7 +37,7 @@ class SalePaymentService
     public static function options(): array
     {
         $options = [];
-        foreach (self::METHODS as $method) {
+        foreach (self::OFFERED_METHODS as $method) {
             $options[$method] = self::methodLabel($method);
         }
 

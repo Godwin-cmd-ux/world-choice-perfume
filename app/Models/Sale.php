@@ -9,7 +9,7 @@ class Sale extends Model
     protected $fillable = [
         'sale_number', 'branch_id', 'cashier_id', 'customer_id', 'order_id',
         'subtotal', 'discount', 'total', 'payment_status', 'payment_method',
-        'payment_summary', 'amount_paid', 'balance', 'sale_type', 'notes',
+        'payment_summary', 'amount_paid', 'balance', 'sale_type', 'notes', 'delay_reason',
     ];
 
     protected function casts(): array

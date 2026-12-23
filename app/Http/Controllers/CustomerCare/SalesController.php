@@ -231,7 +231,14 @@ class SalesController extends Controller
             'items.*.variant' => 'nullable|string|max:32',
             'sale_type' => 'required|in:retail,wholesale',
             'draft_id' => 'nullable|integer',
+            'sale_date' => 'nullable|date_format:Y-m-d',
+            'delay_reason' => 'nullable|string|max:500',
         ]);
+
+        $backdate = \App\Support\BackdatedSale::resolve($validated);
+        if (! $backdate['ok']) {
+            return back()->withErrors(['delay_reason' => $backdate['error']])->withInput();
+        }
 
         // Normalize product rows and never sell empty bottles on retail sales
         $validated['items'] = array_values(array_filter($validated['items'] ?? [], fn ($i) => !empty($i['product_id'] ?? null)));
@@ -501,9 +508,12 @@ class SalesController extends Controller
                 'payment_method' => $primaryMethod,
                 'payment_summary' => $paymentSummary,
                 'payment_status' => $checkout['payment_status'],
-                'created_at' => now()->toIso8601String(),
+                'created_at' => $backdate['created_at'],
                 'updated_at' => now()->toIso8601String(),
             ];
+            if ($backdate['delay_reason'] !== null && $this->supabase->tableHasColumn('sales', 'delay_reason')) {
+                $saleData['delay_reason'] = $backdate['delay_reason'];
+            }
             if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
                 $saleData['amount_paid'] = $checkout['amount_paid'];
                 $saleData['balance'] = $checkout['balance'];

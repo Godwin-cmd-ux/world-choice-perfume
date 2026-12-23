@@ -155,7 +155,9 @@ export interface BaSaleFields {
   customer_name?: string;
   customer_phone?: string;
   payment_mode?: 'single' | 'multi';
-  payments?: { method: 'cash' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
+  sale_date?: string;
+  delay_reason?: string;
+  payments?: { method: 'cash' | 'crdb' | 'nmb' | 'mpesa' | 'mix_by_yas' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
   create_bill?: boolean;
   items: BaSaleItemInput[];
   empty_bottles?: BaEmptyBottleLine[];

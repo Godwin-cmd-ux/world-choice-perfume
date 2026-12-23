@@ -7,6 +7,7 @@ import { EmptyView, GoldButton, LoadingView, ErrorView } from '../../components/
 import { SaleSteps, StepFooter } from '../../components/salewizard';
 import { createCashierSale, fetchCashierSaleOptions, type CashierEmptyBottleLine, type CashierSaleItemInput } from '../../lib/cashierApi';
 import { formatMoney } from '../../lib/format';
+import { PAYMENT_METHODS, shopToday, type PaymentMethod } from '../../lib/orderPayment';
 import { lineSellable, productSellable, volumeSellable } from '../../lib/saleRules';
 import { CASHIER_ACCENT, COLORS, RADIUS } from '../../lib/theme';
 import { cashierMenu } from '../../components/cashiersidebar';
@@ -53,10 +54,11 @@ export default function CashierSaleNew() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [createBill, setCreateBill] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'single' | 'multi'>('single');
-  const [method, setMethod] = useState<'cash' | 'bank_transfer' | 'mobile_payment'>('cash');
-  const [cashAmount, setCashAmount] = useState('');
-  const [bankAmount, setBankAmount] = useState('');
-  const [mobileAmount, setMobileAmount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [splitAmounts, setSplitAmounts] = useState<Partial<Record<PaymentMethod, string>>>({});
+  const [saleDate, setSaleDate] = useState(shopToday());
+  const [todayDate] = useState(shopToday());
+  const [delayReason, setDelayReason] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -151,8 +153,10 @@ export default function CashierSaleNew() {
   const bottleLines = lines.filter((l) => l.kind === 'bottle');
   const total = lines.reduce((sum, l) => sum + Number(l.quantity || 0) * Number(l.price || 0), 0);
 
-  const paymentSum =
-    Number(cashAmount || 0) + Number(bankAmount || 0) + Number(mobileAmount || 0);
+  const paymentSum = PAYMENT_METHODS.reduce(
+    (sum, m) => sum + Number(splitAmounts[m.key] || 0),
+    0,
+  );
 
   const submit = async () => {
     setBusy(true);
@@ -175,6 +179,8 @@ export default function CashierSaleNew() {
       const res = await createCashierSale({
         customer_name: customerName.trim() || undefined,
         customer_phone: customerPhone.trim() || undefined,
+        sale_date: saleDate.trim() || undefined,
+        delay_reason: saleDate.trim() !== todayDate ? (delayReason.trim() || undefined) : undefined,
         ...(createBill
           ? { create_bill: true }
           : {
@@ -182,11 +188,10 @@ export default function CashierSaleNew() {
               payments:
                 paymentMode === 'single'
                   ? [{ method }]
-                  : [
-                      ...(cashAmount ? [{ method: 'cash' as const, amount: Number(cashAmount) }] : []),
-                      ...(bankAmount ? [{ method: 'bank_transfer' as const, amount: Number(bankAmount) }] : []),
-                      ...(mobileAmount ? [{ method: 'mobile_payment' as const, amount: Number(mobileAmount) }] : []),
-                    ],
+                  : PAYMENT_METHODS.map((m) => ({
+                      method: m.key,
+                      amount: Number(splitAmounts[m.key] || 0),
+                    })).filter((p) => p.amount > 0),
             }),
         items,
         empty_bottles: emptyBottles.length ? emptyBottles : undefined,
@@ -205,7 +210,8 @@ export default function CashierSaleNew() {
 
   const canSubmit =
     productLines.length + bottleLines.length > 0 &&
-    (createBill ? customerPhone.trim().length > 0 : paymentMode === 'single' || Math.abs(paymentSum - total) <= 0.01);
+    (createBill ? customerPhone.trim().length > 0 : paymentMode === 'single' || Math.abs(paymentSum - total) <= 0.01) &&
+    (saleDate.trim() === todayDate || delayReason.trim().length > 0);
 
   // Forward moves are one step at a time; going back is always free.
   const goToStep = (next: number) => {
@@ -428,6 +434,26 @@ export default function CashierSaleNew() {
           {step === 3 ? (
             <>
               <GroupLabel>Payment</GroupLabel>
+              <GroupLabel>Sale date</GroupLabel>
+              <AuthField
+                label="Sale date (YYYY-MM-DD)"
+                value={saleDate}
+                onChangeText={setSaleDate}
+                placeholder={todayDate}
+                icon="calendar-outline"
+              />
+              <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
+                Today is {todayDate}. Enter an earlier date to record a sale for that day; then give the reason for the delay.
+              </Text>
+              {saleDate.trim() !== todayDate ? (
+                <AuthField
+                  label="Reason for delay (required)"
+                  value={delayReason}
+                  onChangeText={setDelayReason}
+                  placeholder="Why was this sale recorded late?"
+                  icon="document-text-outline"
+                />
+              ) : null}
           <ChipRow>
             <Chip label="Pay now" active={!createBill} onPress={() => setCreateBill(false)} />
             <Chip label="Create bill" active={createBill} onPress={() => setCreateBill(true)} />
@@ -448,17 +474,25 @@ export default function CashierSaleNew() {
             <Chip label="Split" active={paymentMode === 'multi'} onPress={() => setPaymentMode('multi')} />
             {paymentMode === 'single' ? (
               <>
-                <Chip label="Cash" active={method === 'cash'} onPress={() => setMethod('cash')} />
-                <Chip label="Bank" active={method === 'bank_transfer'} onPress={() => setMethod('bank_transfer')} />
-                <Chip label="Mobile" active={method === 'mobile_payment'} onPress={() => setMethod('mobile_payment')} />
+                {PAYMENT_METHODS.map((m) => (
+                  <Chip key={m.key} label={m.label} active={method === m.key} onPress={() => setMethod(m.key)} />
+                ))}
               </>
             ) : null}
           </ChipRow>
           {paymentMode === 'multi' ? (
             <>
-              <AuthField label="Cash" value={cashAmount} onChangeText={setCashAmount} placeholder="0" icon="cash-outline" keyboardType="numeric" />
-              <AuthField label="Bank transfer" value={bankAmount} onChangeText={setBankAmount} placeholder="0" icon="business-outline" keyboardType="numeric" />
-              <AuthField label="Mobile payment" value={mobileAmount} onChangeText={setMobileAmount} placeholder="0" icon="phone-portrait-outline" keyboardType="numeric" />
+              {PAYMENT_METHODS.map((m) => (
+                <AuthField
+                  key={m.key}
+                  label={m.label}
+                  value={splitAmounts[m.key] ?? ''}
+                  onChangeText={(v) => setSplitAmounts((prev) => ({ ...prev, [m.key]: v }))}
+                  placeholder="0"
+                  icon={m.key === 'cash' ? 'cash-outline' : m.key === 'crdb' || m.key === 'nmb' ? 'business-outline' : 'phone-portrait-outline'}
+                  keyboardType="numeric"
+                />
+              ))}
               <Banner
                 kind={Math.abs(paymentSum - total) <= 0.01 ? 'success' : 'error'}
                 message={`Split ${formatMoney(paymentSum)} of ${formatMoney(total)}`}

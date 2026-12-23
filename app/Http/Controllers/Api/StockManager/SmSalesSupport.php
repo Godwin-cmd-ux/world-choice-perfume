@@ -45,6 +45,11 @@ trait SmSalesSupport
             $validated['empty_bottles'] = [];
         }
 
+        $backdate = \App\Support\BackdatedSale::resolve($validated);
+        if (! $backdate['ok']) {
+            $this->fail(['delay_reason' => $backdate['error']]);
+        }
+
         $branchId = $this->ownBranchId($request);
         $supabaseUserId = $this->performingUserId($request);
         $varieties = $this->varieties();
@@ -298,9 +303,12 @@ trait SmSalesSupport
             'payment_method' => $primaryMethod,
             'payment_summary' => $paymentSummary,
             'payment_status' => $checkout['payment_status'],
-            'created_at' => now()->toIso8601String(),
+            'created_at' => $backdate['created_at'],
             'updated_at' => now()->toIso8601String(),
         ];
+        if ($backdate['delay_reason'] !== null && $this->supabase->tableHasColumn('sales', 'delay_reason')) {
+            $saleData['delay_reason'] = $backdate['delay_reason'];
+        }
         if ($this->supabase->tableHasColumn('sales', 'amount_paid')) {
             $saleData['amount_paid'] = $checkout['amount_paid'];
             $saleData['balance'] = $checkout['balance'];
