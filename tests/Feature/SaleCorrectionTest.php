@@ -392,6 +392,77 @@ class SaleCorrectionTest extends TestCase
         $this->assertSame('M-PESA 100,000', $patch['data']['payment_summary'] ?? null);
     }
 
+    public function test_an_unpaid_bill_can_be_edited_and_stays_unpaid(): void
+    {
+        $calls = [];
+        $sale = $this->bill($this->todayStamp());
+        $this->fakeCorrectionApi($calls, $sale);
+
+        // The form says the bill is unpaid and offers no payment method.
+        $html = (string) $this->get('/cashier/sales/5/edit')->assertOk()->getContent();
+        $this->assertStringContainsString('Credit bill', $html);
+        $this->assertStringNotContainsString('name="payment_method"', $html);
+
+        $response = $this->put('/cashier/sales/5', [
+            'customer_id' => '',
+            'subtotal' => 90000,
+            'discount' => 0,
+            'notes' => 'Two items returned',
+        ]);
+
+        $response->assertRedirect(route('cashier.sales.index'));
+        $patch = $this->findCall($calls, 'PATCH', '/rest/v1/sales?');
+        $this->assertNotNull($patch, 'the bill update reached the database');
+        $this->assertSame(90000.0, (float) ($patch['data']['total'] ?? 0));
+        $this->assertSame(90000.0, (float) ($patch['data']['balance'] ?? 0));
+        $this->assertArrayNotHasKey('payment_method', $patch['data']);
+        $this->assertNotEmpty($this->findCall($calls, 'POST', '/rest/v1/admin_notifications'));
+    }
+
+    public function test_an_unpaid_bill_can_be_deleted(): void
+    {
+        $calls = [];
+        $this->fakeCorrectionApi($calls, $this->bill($this->todayStamp()));
+
+        $response = $this->delete('/cashier/sales/5');
+
+        $response->assertRedirect(route('cashier.sales.index'));
+        $this->assertStringContainsString('deleted', (string) session('success'));
+        $this->assertNotNull($this->findCall($calls, 'DELETE', '/rest/v1/sales?'));
+        $this->assertNotNull($this->findCall($calls, 'PATCH', '/rest/v1/branch_stock?'));
+    }
+
+    public function test_a_bill_that_has_taken_part_of_its_money_cannot_be_corrected(): void
+    {
+        $calls = [];
+        $sale = $this->bill($this->todayStamp());
+        $sale['payment_status'] = 'partially_paid';
+        $sale['amount_paid'] = 20000;
+        $this->fakeCorrectionApi($calls, $sale);
+
+        $this->put('/cashier/sales/5', [
+            'subtotal' => 90000,
+            'discount' => 0,
+        ])->assertForbidden();
+        $this->delete('/cashier/sales/5')->assertForbidden();
+
+        $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/sales?'));
+        $this->assertNull($this->findCall($calls, 'DELETE', '/rest/v1/sales?'));
+    }
+
+    private function bill(string $createdAt): array
+    {
+        $sale = $this->sale($createdAt);
+        $sale['customer_id'] = 3;
+        $sale['payment_status'] = 'pending';
+        $sale['payment_method'] = null;
+        $sale['payment_summary'] = 'Credit bill — TZS 100,000 outstanding';
+        $sale['amount_paid'] = 0;
+        $sale['balance'] = 100000;
+
+        return $sale;
+    }
+
     private function todayStamp(): string
     {
         return BusinessDay::stamp(BusinessDay::now());

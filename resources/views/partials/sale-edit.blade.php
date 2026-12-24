@@ -5,6 +5,7 @@
 @section('content')
 @php
     $items = is_array($sale->items ?? null) ? $sale->items : [];
+    $isBill = (bool) ($isBill ?? false);
 @endphp
 <div class="max-w-3xl">
     <div class="bg-white rounded-xl shadow p-6">
@@ -13,8 +14,7 @@
             <p class="text-xs text-gray-400 mt-1">
                 Completed {{ \Carbon\Carbon::parse($sale->created_at)->setTimezone(\App\Support\BusinessDay::TIMEZONE)->format('M d, Y H:i') }}.
                 Only sales completed today can be corrected. Reducing a quantity returns the goods — including empty bottles — to stock; increasing it takes more out.
-            </p>
-        </div>
+            </p>        </div>
 
         <form method="POST" action="{{ route($routes['update'], $sale->id) }}" id="sale-edit-form">
             @csrf
@@ -86,9 +86,17 @@
                     @error('customer_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
 
+                @if($isBill)
+                    <div class="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">
+                        <p class="text-sm font-semibold text-amber-800">Credit bill — not paid yet</p>
+                        <p class="text-xs text-amber-700 mt-1">
+                            This bill was given to a Loyal Customer. Saving changes keeps it unpaid and sets the amount owed to the new total.
+                            Take the money through <span class="font-semibold">Pay invoice</span> when the customer pays.
+                        </p>
+                    </div>
+                @else
                 <div>
-                    <label for="sale-payment-method" class="block text-sm font-medium text-gray-700 mb-1">Payment method *</label>
-                    @php
+                    <label for="sale-payment-method" class="block text-sm font-medium text-gray-700 mb-1">Payment method *</label>                    @php
                         $methodOptions = \App\Services\SalePaymentService::options();
                         $currentMethod = (string) old('payment_method', $sale->payment_method ?? 'cash');
                         // An old sale may carry a retired key (bank_transfer / mobile_payment); keep it selectable when editing that sale.
@@ -112,6 +120,7 @@
                            placeholder="Leave blank to rebuild from the method and total">
                     @error('payment_summary') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
+                @endif
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>

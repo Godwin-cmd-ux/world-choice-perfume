@@ -64,6 +64,7 @@ trait HandlesSaleCorrections
             'routes' => $routes,
             'layout' => $routes['layout'] ?? 'layouts.app',
             'itemSubtotal' => round($itemSubtotal, 2),
+            'isBill' => $this->isBill($sale),
         ]);
     }
 
@@ -76,9 +77,13 @@ trait HandlesSaleCorrections
 
         $this->assertSaleIsCorrectable($sale);
 
+        // A credit bill carries no payment method: it was never paid. Editing
+        // a bill changes the goods and the amount owed, never the money.
+        $isBill = $this->isBill($sale);
+
         $validated = $request->validate([
             'customer_id' => 'nullable|integer',
-            'payment_method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
+            'payment_method' => ($isBill ? 'nullable' : 'required') . '|' . \App\Services\SalePaymentService::methodRule(),
             'payment_summary' => 'nullable|string|max:500',
             'subtotal' => 'nullable|numeric|min:0',
             'discount' => 'nullable|numeric|min:0',
@@ -114,13 +119,26 @@ trait HandlesSaleCorrections
         }
 
         $customerId = $customerId ?: ($sale['customer_id'] ?? null);
-        $paymentSummary = trim((string) ($validated['payment_summary'] ?? ''));
-        if ($paymentSummary === '') {
-            $paymentSummary = \App\Services\SalePaymentService::methodLabel($validated['payment_method'])
-                . ' ' . number_format($subtotal - $discount);
+
+        // A bill must keep a Loyal Customer: the credit is granted to them.
+        if ($isBill && $customerId !== null && (int) $customerId !== (int) ($sale['customer_id'] ?? 0)) {
+            $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($supabase);
+            if (!$invoicePayments->isLoyalCustomer($customerId)) {
+                return back()->withErrors(['customer_id' => 'A bill can only be given to a Loyal Customer.'])->withInput();
+            }
         }
 
-        $changedKeys = ['customer_id', 'payment_method', 'payment_summary', 'subtotal', 'discount', 'total', 'notes'];
+        $paymentSummary = trim((string) ($validated['payment_summary'] ?? ''));
+        if ($paymentSummary === '') {
+            $paymentSummary = $isBill
+                ? 'Credit bill — TZS ' . number_format($subtotal - $discount) . ' outstanding'
+                : \App\Services\SalePaymentService::methodLabel($validated['payment_method'])
+                    . ' ' . number_format($subtotal - $discount);
+        }
+
+        $changedKeys = $isBill
+            ? ['customer_id', 'payment_summary', 'subtotal', 'discount', 'total', 'balance', 'notes']
+            : ['customer_id', 'payment_method', 'payment_summary', 'subtotal', 'discount', 'total', 'notes'];
         $oldValues = [];
         foreach ($changedKeys as $key) {
             $oldValues[$key] = $sale[$key] ?? null;
@@ -132,16 +150,25 @@ trait HandlesSaleCorrections
             $oldValues['item_quantities'] = $quantityAudit['old'];
         }
 
+        $total = round($subtotal - $discount, 2);
         $newValues = [
             'customer_id' => $customerId,
-            'payment_method' => $validated['payment_method'],
             'payment_summary' => $paymentSummary,
             'subtotal' => $subtotal,
             'discount' => $discount,
-            'total' => round($subtotal - $discount, 2),
+            'total' => $total,
             'notes' => $validated['notes'] ?? null,
             'updated_at' => now()->toIso8601String(),
         ];
+
+        if ($isBill) {
+            // The whole new total is still owed; nothing was received. A bill
+            // only exists because these columns already held its figures.
+            $newValues['amount_paid'] = 0.0;
+            $newValues['balance'] = $total;
+        } else {
+            $newValues['payment_method'] = $validated['payment_method'];
+        }
 
         $supabase->update('sales', $newValues, ['id' => $sale['id']]);
 
@@ -235,12 +262,43 @@ trait HandlesSaleCorrections
             return false;
         }
 
-        return $this->isCompletedSale($sale) && BusinessDay::withinHours($sale['created_at'] ?? null);
+        return $this->isCorrectableSale($sale) && BusinessDay::withinHours($sale['created_at'] ?? null);
     }
 
-    private function isCompletedSale(array $sale): bool
+    /**
+     * A paid sale, or an unpaid credit bill given to a Loyal Customer. Both
+     * can be put right inside the same 24-hour window; a bill that has taken
+     * part of its money is a running invoice and is changed through PAY INVOICE
+     * instead, so no received payment is ever erased by a correction.
+     */
+    private function isCorrectableSale(array $sale): bool
     {
-        return strtolower((string) ($sale['payment_status'] ?? '')) === 'paid';
+        if (strtolower((string) ($sale['payment_status'] ?? '')) === 'paid') {
+            return true;
+        }
+
+        return $this->isBill($sale);
+    }
+
+    /**
+     * A bill: never paid, no payment method, the full total still owed. CREATE
+     * BILL always names a Loyal Customer and writes a credit summary, so an old
+     * unpaid sale with neither is not treated as a bill.
+     */
+    private function isBill(array $sale): bool
+    {
+        $status = strtolower((string) ($sale['payment_status'] ?? ''));
+        if (!in_array($status, ['pending', 'unpaid'], true)) {
+            return false;
+        }
+        if (round((float) ($sale['amount_paid'] ?? 0), 2) > 0.0) {
+            return false;
+        }
+        if (empty($sale['customer_id'])) {
+            return false;
+        }
+
+        return str_contains(mb_strtolower((string) ($sale['payment_summary'] ?? '')), 'credit bill');
     }
 
     private function loadSaleForCorrection($saleId): ?array
@@ -267,8 +325,8 @@ trait HandlesSaleCorrections
         if (!empty($scope['cashier_id']) && (string) ($sale['cashier_id'] ?? '') !== (string) $scope['cashier_id']) {
             abort(403, 'Only the person who recorded a sale may correct it.');
         }
-        if (!$this->isCompletedSale($sale)) {
-            abort(403, 'Only completed sales can be edited or deleted.');
+        if (!$this->isCorrectableSale($sale)) {
+            abort(403, 'Only a paid sale or an unpaid bill can be edited or deleted.');
         }
         if (!BusinessDay::withinHours($sale['created_at'] ?? null)) {
             abort(403, 'A sale can only be edited or deleted within 24 hours of being recorded.');

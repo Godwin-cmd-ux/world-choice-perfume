@@ -602,6 +602,9 @@ class SupabaseRestService
                 'sale_number','branch_id','cashier_id','customer_id','subtotal',
                 'discount','total','payment_status','sale_type','notes','created_at','updated_at',
                 'supplier','payment_method','payment_summary','delay_reason',
+                // Credit billing figures. Without these a bill or a PAY INVOICE
+                // update lost its amount paid and balance on the way out.
+                'amount_paid','balance',
             ],
             'sale_items' => [
                 'sale_id','product_id','quantity','unit_price','unit_cost','total',
