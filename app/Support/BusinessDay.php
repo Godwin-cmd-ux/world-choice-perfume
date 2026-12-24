@@ -130,6 +130,24 @@ class BusinessDay
             && $createdAt <= self::endStamp($at);
     }
 
+    /**
+     * Is this created_at stamp inside the last $hours hours? Used for the sale
+     * correction window: a sale stays editable and deletable for 24 hours from
+     * the moment it was recorded, even after the business day rolls over.
+     */
+    public static function withinHours(?string $createdAt, int $hours = 24, ?Carbon $at = null): bool
+    {
+        if ($createdAt === null || $createdAt === '') {
+            return false;
+        }
+
+        $now = self::inZone($at);
+        $recorded = Carbon::parse($createdAt, 'UTC');
+
+        return $recorded->greaterThanOrEqualTo($now->copy()->subHours($hours))
+            && $recorded->lessThanOrEqualTo($now);
+    }
+
     /** The local Y-m-d of a created_at stamp — what a <input type="date"> holds. */
     public static function localDate(?string $createdAt): string
     {

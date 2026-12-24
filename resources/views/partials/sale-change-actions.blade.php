@@ -1,4 +1,4 @@
-{{-- Edit / Delete for a completed sale recorded today. Params: $sale,
+{{-- Edit / Delete for a completed sale recorded in the last 24 hours. Params: $sale,
      $editRoute, $destroyRoute. The flag is set by the controller using the
      same rules as the correction routes, so older sales never show the buttons. --}}
 @if($sale->can_correct ?? false)

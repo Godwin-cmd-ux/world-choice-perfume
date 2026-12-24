@@ -11,11 +11,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Same-day correction of a completed sale.
+ * Correction of a completed sale inside its 24-hour window.
  *
- * A sale is a completed transaction once it is paid. Once it is paid, the only
- * window in which its details may still be put right is the business day it
- * was recorded on; after that the receipt is part of the closed day's books.
+ * A sale is a completed transaction once it is paid. Once it is paid, it can
+ * still be put right for 24 hours from the moment it was recorded; after that
+ * the receipt is part of the closed books.
  *
  * Changing a line quantity also moves the goods it represents: a reduction
  * returns stock and an increase takes more stock out. Empty bottles live in
@@ -216,7 +216,7 @@ trait HandlesSaleCorrections
             return false;
         }
 
-        return $this->isCompletedSale($sale) && BusinessDay::withinDay($sale['created_at'] ?? null);
+        return $this->isCompletedSale($sale) && BusinessDay::withinHours($sale['created_at'] ?? null);
     }
 
     private function isCompletedSale(array $sale): bool
@@ -251,8 +251,8 @@ trait HandlesSaleCorrections
         if (!$this->isCompletedSale($sale)) {
             abort(403, 'Only completed sales can be edited or deleted.');
         }
-        if (!BusinessDay::withinDay($sale['created_at'] ?? null)) {
-            abort(403, 'A sale can only be edited or deleted on the day it was recorded.');
+        if (!BusinessDay::withinHours($sale['created_at'] ?? null)) {
+            abort(403, 'A sale can only be edited or deleted within 24 hours of being recorded.');
         }
     }
 

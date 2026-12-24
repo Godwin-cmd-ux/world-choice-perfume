@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
- * Same-day correction of completed sales.
+ * Correction of completed sales inside 24 hours.
  *
- * A paid sale may be put right only on its own business day. Every accepted
+ * A paid sale may be put right for 24 hours from when it was recorded. Every accepted
  * change reaches both admin notification feeds, and deleting a sale returns
  * the stock it consumed.
  */
@@ -61,8 +61,8 @@ class SaleCorrectionTest extends TestCase
     public function test_a_sale_from_an_earlier_day_cannot_be_edited(): void
     {
         $calls = [];
-        $yesterday = BusinessDay::stamp(BusinessDay::start()->subDay()->addHours(12));
-        $this->fakeCorrectionApi($calls, $this->sale($yesterday));
+        $twoDaysAgo = BusinessDay::stamp(BusinessDay::now()->subDays(2));
+        $this->fakeCorrectionApi($calls, $this->sale($twoDaysAgo));
 
         $response = $this->put('/cashier/sales/5', [
             'payment_method' => 'cash',
@@ -73,6 +73,22 @@ class SaleCorrectionTest extends TestCase
         $response->assertForbidden();
         $this->assertNull($this->findCall($calls, 'PATCH', '/rest/v1/sales?'));
         $this->assertNull($this->findCall($calls, 'POST', '/rest/v1/admin_notifications'));
+    }
+
+    public function test_a_late_yesterday_sale_can_still_be_edited_inside_24_hours(): void
+    {
+        $calls = [];
+        $lateYesterday = BusinessDay::stamp(BusinessDay::now()->subHours(20));
+        $this->fakeCorrectionApi($calls, $this->sale($lateYesterday));
+
+        $response = $this->put('/cashier/sales/5', [
+            'payment_method' => 'cash',
+            'subtotal' => 1000,
+            'discount' => 0,
+        ]);
+
+        $response->assertRedirect(route('cashier.sales.index'));
+        $this->assertNotNull($this->findCall($calls, 'PATCH', '/rest/v1/sales?'));
     }
 
     public function test_an_unpaid_sale_cannot_be_deleted(): void
@@ -280,7 +296,7 @@ class SaleCorrectionTest extends TestCase
         $this->assertNull($this->findCall($calls, 'DELETE', '/rest/v1/sales?'));
     }
 
-    public function test_the_sales_list_only_offers_actions_for_todays_completed_sales(): void
+    public function test_the_sales_list_only_offers_actions_inside_the_24_hour_window(): void
     {
         $calls = [];
         $this->actingCashier();
@@ -291,7 +307,7 @@ class SaleCorrectionTest extends TestCase
             if (str_contains($url, '/rest/v1/sales?') && $request->method() === 'GET') {
                 return Http::response([
                     $this->sale($this->todayStamp()),
-                    array_merge($this->sale(BusinessDay::stamp(BusinessDay::start()->subDay()->addHours(12))), ['id' => 6, 'sale_number' => 'SAL-6']),
+                    array_merge($this->sale(BusinessDay::stamp(BusinessDay::now()->subDays(2))), ['id' => 6, 'sale_number' => 'SAL-6']),
                 ]);
             }
 
