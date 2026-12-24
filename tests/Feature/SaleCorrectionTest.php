@@ -128,6 +128,25 @@ class SaleCorrectionTest extends TestCase
         $this->assertNotNull($stockUpdate, 'the sold quantity went back to branch stock');
         $this->assertSame(7, (int) ($stockUpdate['data']['quantity'] ?? 0));
 
+        // The payment ledger points at the sale with ON DELETE RESTRICT, so its
+        // rows must go first or the sale row is never removed.
+        $ledgerIndex = null;
+        $saleIndex = null;
+        foreach ($calls as $index => $call) {
+            if ($call['method'] !== 'DELETE') {
+                continue;
+            }
+            if ($ledgerIndex === null && str_contains($call['url'], '/rest/v1/invoice_payments?')) {
+                $ledgerIndex = $index;
+            }
+            if ($saleIndex === null && str_contains($call['url'], '/rest/v1/sales?')) {
+                $saleIndex = $index;
+            }
+        }
+        $this->assertNotNull($ledgerIndex, 'the payment rows were deleted');
+        $this->assertNotNull($saleIndex, 'the sale row was deleted');
+        $this->assertLessThan($saleIndex, $ledgerIndex, 'the payment rows went before the sale row');
+
         $this->assertNotNull($this->findCall($calls, 'DELETE', '/rest/v1/sale_items?'));
         $this->assertNotNull($this->findCall($calls, 'DELETE', '/rest/v1/sales?'));
         $this->assertSame('sale_deleted', ($this->findCall($calls, 'POST', '/rest/v1/admin_notifications')['data']['type'] ?? null));

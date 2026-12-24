@@ -341,6 +341,8 @@ trait SmSalesSupport
                 'source' => 'checkout',
             ]);
             if (! $paymentRecord['ok']) {
+                // Payment rows block the sale delete, so they go first.
+                $this->supabase->delete('invoice_payments', ['sale_id' => $sale['id']]);
                 $this->supabase->delete('sale_items', ['sale_id' => $sale['id']]);
                 $this->supabase->delete('sales', ['id' => $sale['id']]);
                 $this->fail(['payments' => 'The payment could not be recorded: '.$paymentRecord['message']]);

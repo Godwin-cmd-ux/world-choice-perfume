@@ -175,10 +175,29 @@ trait HandlesSaleCorrections
         $this->assertSaleIsCorrectable($sale);
 
         $supabase = new SupabaseService();
+
+        // The payment ledger points at the sale with ON DELETE RESTRICT, so a
+        // sale cannot be removed while its payment rows exist. The sale is
+        // being erased, so its payment rows go first; the correction record
+        // below keeps the audit trail of what was deleted.
+        $supabase->delete('invoice_payments', ['sale_id' => $sale['id']]);
+
+        if (!$supabase->delete('sales', ['id' => $sale['id']])) {
+            Log::error('Sale delete failed', [
+                'sale_id' => $sale['id'],
+                'sale_number' => $sale['sale_number'] ?? '',
+                'reason' => $supabase->lastErrorMessage(),
+            ]);
+
+            $routes = $this->saleCorrectionRoutes();
+
+            return redirect()->route($routes['index'])
+                ->withErrors(['error' => 'The sale could not be deleted. Please try again.']);
+        }
+
         $this->restoreSaleStock($supabase, $sale);
 
         $supabase->delete('sale_items', ['sale_id' => $sale['id']]);
-        $supabase->delete('sales', ['id' => $sale['id']]);
 
         $this->recordCorrection(
             $supabase,

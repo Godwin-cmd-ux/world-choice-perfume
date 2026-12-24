@@ -5,6 +5,7 @@ namespace App\Services\Invoices;
 use App\Services\AuditService;
 use App\Services\SalePaymentService;
 use App\Services\SupabaseService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -438,6 +439,15 @@ class InvoicePaymentService
 
             $saved = $this->supabase->insert('invoice_payments', $payload);
 
+            // A database created before the five payment channels existed still
+            // limits invoice_payments.method to cash / bank transfer / mobile
+            // payment. Widen that rule, then save the same row once more.
+            if ((!$saved || empty($saved['id']))
+                && str_contains((string) $this->supabase->lastErrorMessage(), 'invoice_payments_method_check')
+                && $this->widenPaymentMethodConstraint()) {
+                $saved = $this->supabase->insert('invoice_payments', $payload);
+            }
+
             if (!$saved || empty($saved['id'])) {
                 // The database refused the row: most likely the unique
                 // idempotency key caught a simultaneous duplicate submission.
@@ -484,6 +494,44 @@ class InvoicePaymentService
             'state' => $state,
             'payments_created' => count($inserted),
         ];
+    }
+
+    /**
+     * Let invoice_payments.method accept every channel the shop offers.
+     *
+     * Same change as the expand_invoice_payment_methods migration, applied on
+     * demand so a database that never ran it can still record CRDB, NMB,
+     * M-PESA and MIX BY YAS payments. Only the local Postgres database can be
+     * changed from here; a remote Supabase database needs the SQL file.
+     */
+    private function widenPaymentMethodConstraint(): bool
+    {
+        if ($this->supabase->isRemote()) {
+            return false;
+        }
+
+        try {
+            $connection = DB::connection();
+            if ($connection->getDriverName() !== 'pgsql') {
+                return false;
+            }
+
+            $methods = implode(',', array_map(
+                fn (string $method) => "'" . $method . "'",
+                SalePaymentService::METHODS
+            ));
+
+            $connection->statement('ALTER TABLE invoice_payments DROP CONSTRAINT IF EXISTS invoice_payments_method_check');
+            $connection->statement("ALTER TABLE invoice_payments ADD CONSTRAINT invoice_payments_method_check CHECK (method IN ({$methods}))");
+
+            Log::warning('invoice_payments.method widened to every offered payment channel.');
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('Could not widen the invoice_payments.method constraint: ' . $e->getMessage());
+
+            return false;
+        }
     }
 
     /**

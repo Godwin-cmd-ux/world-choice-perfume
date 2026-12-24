@@ -527,6 +527,8 @@ class SalesController extends Controller
                     'source' => 'checkout',
                 ]);
                 if (!$paymentRecord['ok']) {
+                    // Payment rows block the sale delete, so they go first.
+                    $this->supabase->delete('invoice_payments', ['sale_id' => $sale['id']]);
                     $this->supabase->delete('sale_items', ['sale_id' => $sale['id']]);
                     $this->supabase->delete('sales', ['id' => $sale['id']]);
                     return back()->withErrors(['payments' => 'The payment could not be recorded: ' . $paymentRecord['message']])->withInput();
