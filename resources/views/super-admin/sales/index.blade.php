@@ -47,7 +47,7 @@
         <span class="text-xs text-gray-400">Sales category:</span>
         @foreach($statusTabs as $key => $label)
             <a href="{{ route('super-admin.sales.index', array_filter(['date_from' => request('date_from'), 'date_to' => request('date_to'), 'branch_id' => request('branch_id'), 'source' => request('source'), 'payment_status' => $key === 'all' ? null : $key], fn ($v) => $v !== null && $v !== '')) }}"
-               class="{{ $statusFilter === $key ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200' }}">{{ $label }}</a>
+               class="{{ $statusFilter === $key ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200' }}"><span class="inline-block w-2 h-2 rounded-full {{ \App\Services\Invoices\InvoicePaymentService::statusDotClass($key) }} mr-1.5 align-middle"></span><span class="align-middle">{{ $label }}</span></a>
         @endforeach
     </div>
 </div>
@@ -66,6 +66,8 @@
         <p class="text-sm text-gray-500 mt-1">From Website</p>
     </div>
 </div>
+
+@include('partials.sales-colour-key')
 
 <div class="bg-white rounded-xl shadow overflow-hidden">
     <div class="overflow-x-auto">
@@ -89,7 +91,7 @@
             </thead>
             <tbody>
                 @forelse($sales as $sale)
-                    <tr class="border-t hover:bg-gray-50">
+                    <tr class="border-t {{ \App\Services\Invoices\InvoicePaymentService::statusRowClass($sale->payment_status_normalised ?? 'pending') }}">
                         <td class="py-3 px-4 font-medium">{{ $sale->sale_number }}</td>
                         <td class="px-4">{{ $sale->branch->name ?? '—' }}</td>
                         <td class="px-4">{{ $sale->cashier->name ?? '—' }}</td>

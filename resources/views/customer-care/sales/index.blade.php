@@ -50,10 +50,12 @@
         <span class="text-xs text-gray-400">Sales category:</span>
         @foreach($statusTabs as $key => $label)
             <a href="{{ route('customer-care.sales.index', array_filter(['date_from' => request('date_from'), 'date_to' => request('date_to'), 'payment_status' => $key, 'q' => ($search ?? '') ?: null], fn ($v) => $v !== null && $v !== '')) }}"
-               class="{{ ($statusFilter ?? 'all') === $key ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200' }}">{{ $label }}</a>
+               class="{{ ($statusFilter ?? 'all') === $key ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200' }}"><span class="inline-block w-2 h-2 rounded-full {{ \App\Services\Invoices\InvoicePaymentService::statusDotClass($key) }} mr-1.5 align-middle"></span><span class="align-middle">{{ $label }}</span></a>
         @endforeach
     </div>
 </div>
+
+@include('partials.sales-colour-key')
 
 <div class="bg-white rounded-xl shadow overflow-hidden">
     <div class="overflow-x-auto">
@@ -73,7 +75,7 @@
             </tr></thead>
             <tbody>
                 @forelse($sales as $sale)
-                    <tr class="border-t hover:bg-gray-50">
+                    <tr class="border-t {{ \App\Services\Invoices\InvoicePaymentService::statusRowClass($sale->payment_status_normalised ?? 'pending') }}">
                         <td class="py-3 px-4 font-medium">{{ $sale->sale_number }}</td>
                         <td class="px-4 text-gray-700 font-medium">{{ $sale->customer?->name ?? '—' }}@include('partials.loyal-crown', ['loyal' => !empty($sale->customer_id) && in_array((int) $sale->customer_id, $loyalIds, true)])</td>
                         <td class="px-4 text-gray-500">{{ $sale->cashier?->name ?? '—' }}</td>

@@ -172,6 +172,34 @@ class InvoicePaymentService
         };
     }
 
+    /**
+     * Row tint for sales lists so the three categories are easy to tell
+     * apart in the All Sales list: green completed, amber billed, blue
+     * partially paid.
+     */
+    public static function statusRowClass(?string $status): string
+    {
+        return match (self::normaliseStatus($status)) {
+            self::STATUS_PAID => 'bg-green-50 hover:bg-green-100 border-l-4 border-l-green-500',
+            self::STATUS_PARTIALLY_PAID => 'bg-blue-50 hover:bg-blue-100 border-l-4 border-l-blue-500',
+            default => 'bg-amber-50 hover:bg-amber-100 border-l-4 border-l-amber-500',
+        };
+    }
+
+    /** Colour dot for category filter tabs, matching the row tint. */
+    public static function statusDotClass(?string $status): string
+    {
+        if (strtolower((string) $status) === 'all') {
+            return 'bg-gray-400';
+        }
+
+        return match (self::normaliseStatus($status)) {
+            self::STATUS_PAID => 'bg-green-500',
+            self::STATUS_PARTIALLY_PAID => 'bg-blue-500',
+            default => 'bg-amber-500',
+        };
+    }
+
     /** Normalised status key from a stored value. */
     public static function normaliseStatus(?string $status): string
     {
