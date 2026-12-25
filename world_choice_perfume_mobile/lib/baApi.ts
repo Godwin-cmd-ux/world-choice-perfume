@@ -91,12 +91,13 @@ export interface BaSalesList {
 
 /** The website's index filters: cashier + date_from/date_to (YYYY-MM-DD). */
 export function fetchBaSales(
-  params: { cashier_id?: number | string; date_from?: string; date_to?: string } = {},
+  params: { cashier_id?: number | string; date_from?: string; date_to?: string; payment_status?: string } = {},
 ): Promise<BaSalesList> {
   return apiGet<BaSalesList>('/ba/sales', {
     ...(params.cashier_id ? { cashier_id: params.cashier_id } : {}),
     ...(params.date_from ? { date_from: params.date_from } : {}),
     ...(params.date_to ? { date_to: params.date_to } : {}),
+    ...(params.payment_status ? { payment_status: params.payment_status } : {}),
   });
 }
 
@@ -130,6 +131,7 @@ export function fetchBaSaleOptions(): Promise<{
   bottleVariants: Record<string, Record<string, number>>;
   productVarieties: BaVarietyBuckets;
   is_products_only: boolean;
+  loyalCustomers?: { id?: number | string | null; name?: string | null; phone?: string | null }[];
   scope: BaScope;
 }> {
   return apiGet('/ba/sales/options');
@@ -159,6 +161,8 @@ export interface BaSaleFields {
   delay_reason?: string;
   payments?: { method: 'cash' | 'crdb' | 'nmb' | 'mpesa' | 'mix_by_yas' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
   create_bill?: boolean;
+  partial_payment?: boolean;
+  initial_payment?: number;
   items: BaSaleItemInput[];
   empty_bottles?: BaEmptyBottleLine[];
   sale_type: 'retail' | 'wholesale';

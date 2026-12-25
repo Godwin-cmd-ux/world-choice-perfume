@@ -232,6 +232,14 @@ class OrderWorkflowService
 
         $orders = collect($rows)->map(fn($o) => $this->cast($o));
 
+        // Loyal Customer flag so the app can offer partial payment and credit.
+        $loyalIds = array_flip((new \App\Services\Invoices\InvoicePaymentService($this->supabase))->loyalCustomerIds());
+        $orders = $orders->map(function ($o) use ($loyalIds) {
+            $o->is_loyal = isset($loyalIds[(int) ($o->customer_id ?? 0)]);
+
+            return $o;
+        });
+
         return $this->applySearch($orders, $search);
     }
 
@@ -486,7 +494,11 @@ class OrderWorkflowService
             return null;
         }
 
-        return $this->cast($order);
+        $order = $this->cast($order);
+        $order->is_loyal = (new \App\Services\Invoices\InvoicePaymentService($this->supabase))
+            ->isLoyalCustomer($order->customer_id ?? 0);
+
+        return $order;
     }
 
     /**

@@ -176,6 +176,7 @@ export function DataCard({
   lines = [],
   badge,
   badgeTone = 'gold',
+  tint,
   right,
   onPress,
   children,
@@ -184,7 +185,9 @@ export function DataCard({
   subtitle?: string;
   lines?: (string | null | undefined)[];
   badge?: string;
-  badgeTone?: 'gold' | 'danger' | 'success' | 'warning' | 'muted';
+  badgeTone?: 'gold' | 'danger' | 'success' | 'warning' | 'info' | 'muted';
+  /** Payment category colour: soft row background + left border. */
+  tint?: { border: string; bg: string };
   right?: ReactNode;
   onPress?: () => void;
   children?: ReactNode;
@@ -196,15 +199,21 @@ export function DataCard({
         ? COLORS.success
         : badgeTone === 'warning'
           ? COLORS.warning
-          : badgeTone === 'muted'
-            ? COLORS.textSecondary
-            : COLORS.gold;
+          : badgeTone === 'info'
+            ? COLORS.info
+            : badgeTone === 'muted'
+              ? COLORS.textSecondary
+              : COLORS.gold;
 
   return (
     <Pressable
       onPress={onPress}
       disabled={!onPress}
-      style={({ pressed }) => [styles.card, onPress && pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.card,
+        tint ? { backgroundColor: tint.bg, borderLeftWidth: 4, borderLeftColor: tint.border } : null,
+        onPress && pressed && styles.pressed,
+      ]}
       accessibilityRole={onPress ? 'button' : undefined}
     >
       <View style={styles.cardHead}>

@@ -138,7 +138,7 @@ export default function SmOrders() {
                   </View>
                   {serveFor === id ? (
                     <View>
-                      <OrderPaymentForm key={id} ref={payRef} total={Number((o as { total?: number }).total ?? 0)} accent={SM_ACCENT.main} />
+                      <OrderPaymentForm key={id} ref={payRef} total={Number((o as { total?: number }).total ?? 0)} accent={SM_ACCENT.main} isLoyal={Boolean((o as { is_loyal?: boolean }).is_loyal)} />
                       <View style={styles.actionRow}>
                         <Pressable
                           onPress={() => {

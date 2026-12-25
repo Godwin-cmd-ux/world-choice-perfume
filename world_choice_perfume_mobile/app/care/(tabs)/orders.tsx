@@ -271,7 +271,7 @@ export default function CareOrders() {
               {noteFor === key ? (
                 <View style={styles.noteWrap}>
                   {noteNext === 'served' ? (
-                    <OrderPaymentForm key={noteFor} ref={payRef} total={Number(order.total ?? 0)} accent={CC_ACCENT.main} />
+                    <OrderPaymentForm key={noteFor} ref={payRef} total={Number(order.total ?? 0)} accent={CC_ACCENT.main} isLoyal={Boolean((order as { is_loyal?: boolean }).is_loyal)} />
                   ) : null}
                   <Text style={styles.noteHint}>
                     Enter what point you have reached for this order before changing the status.

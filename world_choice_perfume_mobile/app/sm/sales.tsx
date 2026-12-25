@@ -5,7 +5,15 @@ import { Banner } from '../../components/authkit';
 import { AdminPage, Chip, ChipRow, DataCard, GroupLabel, StatGrid, StatTile, useAsyncData } from '../../components/adminkit';
 import { InvoiceButton } from '../../components/InvoiceButton';
 import { InvoicePayButton } from '../../components/InvoicePayButton';
+import { PaymentStatusKey } from '../../components/PaymentStatusKey';
 import { EmptyView, ErrorView, LoadingView } from '../../components/ui';
+import {
+  PAYMENT_STATUS_FILTERS,
+  normalisePaymentStatus,
+  paymentStatusLabel,
+  paymentStatusTint,
+  type PaymentStatusFilter,
+} from '../../lib/paymentStatus';
 import { fetchSales, type SmSale } from '../../lib/smApi';
 import { BUTTON, COLORS, RADIUS, SM_ACCENT } from '../../lib/theme';
 import { smMenu } from '../../components/smsidebar';
@@ -19,19 +27,21 @@ type Range = 'today' | 'week' | 'all';
  */
 export default function SmSales() {
   const [range, setRange] = useState<Range>('all');
+  const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('all');
   const today = new Date().toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
 
   const { data, error, loading, refreshing, sessionExpired, reload, refresh } = useAsyncData(
     () =>
-      fetchSales(
-        range === 'today'
+      fetchSales({
+        ...(range === 'today'
           ? { date_from: today, date_to: today }
           : range === 'week'
             ? { date_from: weekAgo }
-            : {},
-      ),
-    [range],
+            : {}),
+        ...(statusFilter === 'all' ? {} : { payment_status: statusFilter }),
+      }),
+    [range, statusFilter],
   );
 
   const [openId, setOpenId] = useState<string | null>(null);
@@ -69,6 +79,11 @@ export default function SmSales() {
         <Chip label="7 days" active={range === 'week'} onPress={() => setRange('week')} />
         <Chip label="All" active={range === 'all'} onPress={() => setRange('all')} />
       </ChipRow>
+      <ChipRow>
+        {PAYMENT_STATUS_FILTERS.map((f) => (
+          <Chip key={f.key} label={f.label} active={statusFilter === f.key} onPress={() => setStatusFilter(f.key)} />
+        ))}
+      </ChipRow>
 
       {error ? <Banner kind="error" message={error} /> : null}
 
@@ -83,6 +98,7 @@ export default function SmSales() {
             <StatTile label="Total value" value={formatMoney(data?.totalSales ?? 0)} tone="success" />
           </StatGrid>
 
+          <PaymentStatusKey />
           <GroupLabel>Sales record</GroupLabel>
           {sales.length === 0 ? (
             <EmptyView
@@ -91,30 +107,37 @@ export default function SmSales() {
               hint="Tap New to record your first sale."
             />
           ) : (
-            sales.map((s) => (
-              <DataCard
-                key={String(s.id)}
-                title={s.sale_number ?? `Sale #${s.id}`}
-                subtitle={s.customer?.name ?? s.customer?.phone ?? undefined}
-                lines={[
-                  `${formatMoney(s.total ?? 0)} TZS · ${s.payment_summary ?? s.payment_method ?? ''}`,
-                  formatDate(s.created_at),
-                ]}
-                badge={s.sale_type ?? undefined}
-                badgeTone="success"
-                onPress={() => setOpenId(openId === String(s.id) ? null : String(s.id))}
-              >
-                <InvoiceButton rolePrefix="sm" kind="sales" id={s.id} />
-                {Number(s.balance ?? (s.payment_status === 'paid' ? 0 : s.total ?? 0)) > 0.005 ? (
-                  <InvoicePayButton
-                    balance={Number(s.balance ?? s.total ?? 0)}
-                    accent={SM_ACCENT.main}
-                    onPress={() => router.push({ pathname: '/sm/sale-pay', params: { id: String(s.id) } })}
-                  />
-                ) : null}
-                {openId === String(s.id) ? <SaleDetail sale={s} /> : null}
-              </DataCard>
-            ))
+            sales.map((s) => {
+              const statusKey = normalisePaymentStatus(s.payment_status);
+              const tint = paymentStatusTint(statusKey);
+              const balance = Number(s.balance ?? (statusKey === 'paid' ? 0 : s.total ?? 0));
+              return (
+                <DataCard
+                  key={String(s.id)}
+                  title={s.sale_number ?? `Sale #${s.id}`}
+                  subtitle={s.customer?.name ?? s.customer?.phone ?? undefined}
+                  lines={[
+                    `${formatMoney(s.total ?? 0)} TZS · Paid ${formatMoney(s.amount_paid ?? 0)} · Balance ${formatMoney(balance)}`,
+                    `${s.payment_summary ?? s.payment_method ?? ''}${s.sale_type ? ` · ${s.sale_type}` : ''}`,
+                    formatDate(s.created_at),
+                  ]}
+                  badge={paymentStatusLabel(s.payment_status)}
+                  badgeTone={statusKey === 'paid' ? 'success' : statusKey === 'partially_paid' ? 'info' : 'warning'}
+                  tint={tint}
+                  onPress={() => setOpenId(openId === String(s.id) ? null : String(s.id))}
+                >
+                  <InvoiceButton rolePrefix="sm" kind="sales" id={s.id} />
+                  {balance > 0.005 ? (
+                    <InvoicePayButton
+                      balance={balance}
+                      accent={SM_ACCENT.main}
+                      onPress={() => router.push({ pathname: '/sm/sale-pay', params: { id: String(s.id) } })}
+                    />
+                  ) : null}
+                  {openId === String(s.id) ? <SaleDetail sale={s} /> : null}
+                </DataCard>
+              );
+            })
           )}
         </>
       )}

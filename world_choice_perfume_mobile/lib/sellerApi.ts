@@ -94,11 +94,12 @@ export interface SellerSale {
 
 /** The website's index filters: date_from/date_to (YYYY-MM-DD). */
 export function fetchSellerSales(
-  params: { date_from?: string; date_to?: string } = {},
+  params: { date_from?: string; date_to?: string; payment_status?: string } = {},
 ): Promise<{ sales: SellerSale[]; totalSales: number; scope: SellerScope }> {
   return apiGet('/seller/sales', {
     ...(params.date_from ? { date_from: params.date_from } : {}),
     ...(params.date_to ? { date_to: params.date_to } : {}),
+    ...(params.payment_status ? { payment_status: params.payment_status } : {}),
   });
 }
 
@@ -132,6 +133,7 @@ export function fetchSellerSaleOptions(): Promise<{
   bottleVariants: Record<string, Record<string, number>>;
   productVarieties: SellerVarietyBuckets;
   is_products_only: boolean;
+  loyalCustomers?: { id?: number | string | null; name?: string | null; phone?: string | null }[];
   scope: SellerScope;
 }> {
   return apiGet('/seller/sales/options');
@@ -161,6 +163,8 @@ export interface SellerSaleFields {
   delay_reason?: string;
   payments?: { method: 'cash' | 'crdb' | 'nmb' | 'mpesa' | 'mix_by_yas' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
   create_bill?: boolean;
+  partial_payment?: boolean;
+  initial_payment?: number;
   items: SellerSaleItemInput[];
   empty_bottles?: SellerEmptyBottleLine[];
   sale_type: 'retail' | 'wholesale';

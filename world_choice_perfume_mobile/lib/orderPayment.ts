@@ -13,8 +13,29 @@ export type PaymentMethod =
   | 'mobile_payment';
 
 export interface PaymentPayload {
-  payment_mode: PaymentMode;
-  payments: { method: PaymentMethod; amount?: number }[];
+  payment_mode?: PaymentMode;
+  payments?: { method: PaymentMethod; amount?: number }[];
+  /** Loyal Customer credit bill: no money collected now. */
+  create_bill?: boolean;
+  /** Loyal Customer partial payment: pay initial_payment now, rest later. */
+  partial_payment?: boolean;
+  initial_payment?: number;
+}
+
+/** Phone digits only, so '0712 345 678' and '+255712345678' compare equal at the tail. */
+export function normalisePhone(phone?: string | null): string {
+  const digits = String(phone ?? '').replace(/[^0-9]/g, '');
+  return digits.length > 9 ? digits.slice(-9) : digits;
+}
+
+/** Whether a typed customer phone belongs to a Loyal Customer. */
+export function isLoyalPhone(
+  phone: string | null | undefined,
+  loyalCustomers: { phone?: string | null }[] | undefined,
+): boolean {
+  const target = normalisePhone(phone);
+  if (target.length < 9) return false;
+  return (loyalCustomers ?? []).some((c) => normalisePhone(c.phone) === target);
 }
 
 /** The five channels the shop offers. Old keys stay in the type for history labels only. */

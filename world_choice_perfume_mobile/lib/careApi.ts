@@ -215,6 +215,18 @@ export interface CcCustomerDetail {
   }[];
   itemSummary: { name: string; brand?: string | null; times: number; quantity: number; spent: number; last_bought?: string | null }[];
   totalSpent: number;
+  isLoyal?: boolean;
+  invoiceSummary?: {
+    invoice_count: number;
+    total_invoiced: number;
+    total_paid: number;
+    outstanding_balance: number;
+    pending_invoices: number;
+    partially_paid_invoices: number;
+    paid_invoices: number;
+    credit_limit?: number | null;
+    available_credit?: number | null;
+  };
   scope: CcScope;
 }
 
@@ -225,7 +237,7 @@ export function fetchCustomer(id: number | string, branch?: string): Promise<CcC
 /* ------------------------------- Sales ----------------------------- */
 
 export function fetchSales(
-  params: { date_from?: string; date_to?: string; status?: string } = {},
+  params: { date_from?: string; date_to?: string; status?: string; payment_status?: string } = {},
 ): Promise<{ sales: CcSale[]; totalRevenue: number; scope: CcScope }> {
   return apiGet('/care/sales', params);
 }
@@ -259,6 +271,7 @@ export function fetchSaleOptions(): Promise<{
   bottleVariants: Record<string, Record<string, number>>;
   productVarieties: CcVarietyBuckets;
   is_products_only: boolean;
+  loyalCustomers?: { id?: number | string | null; name?: string | null; phone?: string | null }[];
   scope: CcScope;
 }> {
   return apiGet('/care/sales/options');
@@ -288,6 +301,8 @@ export interface CcSaleFields {
   delay_reason?: string;
   payments?: { method: 'cash' | 'crdb' | 'nmb' | 'mpesa' | 'mix_by_yas' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
   create_bill?: boolean;
+  partial_payment?: boolean;
+  initial_payment?: number;
   items: CcSaleItemInput[];
   empty_bottles?: CcEmptyBottleLine[];
   sale_type: 'retail' | 'wholesale';

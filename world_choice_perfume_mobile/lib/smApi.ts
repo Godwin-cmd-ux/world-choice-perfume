@@ -644,7 +644,7 @@ export interface SmSale {
   cashier?: { id?: number | string; name?: string | null } | null;
 }
 
-export function fetchSales(params: { date_from?: string; date_to?: string; branchId?: number | null } = {}): Promise<{
+export function fetchSales(params: { date_from?: string; date_to?: string; payment_status?: string; branchId?: number | null } = {}): Promise<{
   sales: SmSale[];
   totalSales: number;
   scope: SmScope;
@@ -652,6 +652,7 @@ export function fetchSales(params: { date_from?: string; date_to?: string; branc
   return apiGet('/sm/sales', {
     ...(params.date_from ? { date_from: params.date_from } : {}),
     ...(params.date_to ? { date_to: params.date_to } : {}),
+    ...(params.payment_status ? { payment_status: params.payment_status } : {}),
     ...branchQuery(params.branchId),
   });
 }
@@ -685,6 +686,7 @@ export function fetchSaleOptions(): Promise<{
   bottleVariants: Record<string, Record<string, number>>;
   productVarieties: SmVarietyBuckets;
   is_products_only: boolean;
+  loyalCustomers?: { id?: number | string | null; name?: string | null; phone?: string | null }[];
 }> {
   return apiGet('/sm/sales/options');
 }
@@ -706,6 +708,8 @@ export interface SmSaleFields {
   delay_reason?: string;
   payments?: { method: 'cash' | 'crdb' | 'nmb' | 'mpesa' | 'mix_by_yas' | 'bank_transfer' | 'mobile_payment'; amount?: number }[];
   create_bill?: boolean;
+  partial_payment?: boolean;
+  initial_payment?: number;
   items: SmSaleItemInput[];
   sale_type: 'retail' | 'wholesale';
 }

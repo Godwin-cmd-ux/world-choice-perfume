@@ -243,7 +243,7 @@ export default function BaOrders() {
 
               {serveFor === key ? (
                 <View>
-                  <OrderPaymentForm key={key} ref={payRef} total={Number(order.total ?? 0)} accent={BA_ACCENT.main} />
+                  <OrderPaymentForm key={key} ref={payRef} total={Number(order.total ?? 0)} accent={BA_ACCENT.main} isLoyal={Boolean((order as { is_loyal?: boolean }).is_loyal)} />
                   <View style={styles.actions}>
                     <ActionBtn
                       label={busyKey === key ? '…' : 'Confirm Payment & Serve'}

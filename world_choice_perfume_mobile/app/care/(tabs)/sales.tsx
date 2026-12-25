@@ -4,8 +4,17 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { Banner } from '../../../components/authkit';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, useAsyncData } from '../../../components/adminkit';
 import { InvoiceButton } from '../../../components/InvoiceButton';
+import { InvoicePayButton } from '../../../components/InvoicePayButton';
+import { PaymentStatusKey } from '../../../components/PaymentStatusKey';
 import { careMenu } from '../../../components/caresidebar';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
+import {
+  PAYMENT_STATUS_FILTERS,
+  normalisePaymentStatus,
+  paymentStatusLabel,
+  paymentStatusTint,
+  type PaymentStatusFilter,
+} from '../../../lib/paymentStatus';
 import { fetchSales } from '../../../lib/careApi';
 import { formatDateTime, formatMoney } from '../../../lib/format';
 import { staffSession } from '../../../lib/staffSession';
@@ -18,21 +27,19 @@ import { CC_ACCENT, COLORS } from '../../../lib/theme';
  * (a date range plus the payment status). The header button starts a new
  * sale — the blade's "New Sale".
  */
-const STATUSES = [
-  { key: '', label: 'All' },
-  { key: 'paid', label: 'Paid' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'cancelled', label: 'Cancelled' },
-] as const;
-
 export default function CareSales() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [status, setStatus] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('all');
 
   const { data, error, loading, sessionExpired, reload } = useAsyncData(
-    () => fetchSales({ date_from: dateFrom || undefined, date_to: dateTo || undefined, status: status || undefined }),
-    [dateFrom, dateTo, status],
+    () =>
+      fetchSales({
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+        payment_status: statusFilter === 'all' ? undefined : statusFilter,
+      }),
+    [dateFrom, dateTo, statusFilter],
   );
   const [refreshing, setRefreshing] = useState(false);
 
@@ -42,7 +49,7 @@ export default function CareSales() {
     return null;
   }
 
-  const hasFilters = Boolean(dateFrom || dateTo || status);
+  const hasFilters = Boolean(dateFrom || dateTo || statusFilter !== 'all');
 
   return (
     <AdminPage
@@ -77,15 +84,10 @@ export default function CareSales() {
         <Chip label="This month" active={dateFrom === isoDay(-30) && !dateTo} onPress={() => { setDateFrom(isoDay(-30)); setDateTo(''); }} />
       </ChipRow>
 
-      {/* Payment status — the blade's status column, as a filter. */}
+      {/* Payment status — the blade's sales categories, as a filter. */}
       <ChipRow>
-        {STATUSES.map((s) => (
-          <Chip
-            key={s.key}
-            label={s.label}
-            active={status === s.key}
-            onPress={() => setStatus(s.key)}
-          />
+        {PAYMENT_STATUS_FILTERS.map((f) => (
+          <Chip key={f.key} label={f.label} active={statusFilter === f.key} onPress={() => setStatusFilter(f.key)} />
         ))}
       </ChipRow>
 
@@ -101,6 +103,7 @@ export default function CareSales() {
         />
       ) : (
         <>
+          <PaymentStatusKey />
           <GroupLabel>Latest first</GroupLabel>
           <DataCard
             title={hasFilters ? 'Filtered total' : 'Total'}
@@ -117,15 +120,19 @@ export default function CareSales() {
               names.length === 0
                 ? '—'
                 : `${names.slice(0, 3).join(', ')}${extra > 0 ? ` +${extra} more` : ''}`;
-            const pay = sale.payment_status ?? 'pending';
+            const statusKey = normalisePaymentStatus(sale.payment_status);
+            const tint = paymentStatusTint(statusKey);
+            const balance = Number(sale.balance ?? (statusKey === 'paid' ? 0 : sale.total ?? 0));
             return (
               <DataCard
                 key={String(sale.id)}
                 title={String(sale.sale_number ?? `Sale #${sale.id}`)}
                 subtitle={[sale.customer?.name ?? '—', sale.cashier?.name ?? '—'].join(' · ')}
-                badge={pay}
-                badgeTone={pay === 'paid' ? 'success' : pay === 'cancelled' ? 'danger' : 'warning'}
+                badge={paymentStatusLabel(sale.payment_status)}
+                badgeTone={statusKey === 'paid' ? 'success' : statusKey === 'partially_paid' ? 'info' : 'warning'}
+                tint={tint}
                 lines={[
+                  `${formatMoney(sale.total ?? 0)} · Paid ${formatMoney(sale.amount_paid ?? 0)} · Balance ${formatMoney(balance)}`,
                   itemsLine,
                   `Branch: ${sale.branch?.name ?? data.scope.branch_name ?? '—'}`,
                   `${formatDateTime(sale.created_at)}${sale.payment_summary ? ` · ${sale.payment_summary}` : ''}`,
@@ -133,6 +140,13 @@ export default function CareSales() {
                 onPress={() => router.push({ pathname: '/care/sale-detail', params: { id: String(sale.id) } })}
               >
                 <InvoiceButton rolePrefix="care" kind="sales" id={sale.id} />
+                {balance > 0.005 ? (
+                  <InvoicePayButton
+                    balance={balance}
+                    accent={CC_ACCENT.main}
+                    onPress={() => router.push({ pathname: '/care/sale-pay', params: { id: String(sale.id) } })}
+                  />
+                ) : null}
               </DataCard>
             );
           })}

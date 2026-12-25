@@ -42,6 +42,54 @@ class InvoicePaymentService
     {
     }
 
+    /** IDs of every customer currently flagged as a Loyal Customer. */
+    public function loyalCustomerIds(): array
+    {
+        try {
+            $links = $this->supabase->query('loyal_customers', [
+                'select' => 'customer_id',
+                'limit' => 500,
+            ]);
+
+            return array_values(array_unique(array_filter(array_map(
+                fn ($r) => (int) ($r['customer_id'] ?? 0),
+                $links
+            ))));
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Every customer flagged as a Loyal Customer, with name and phone.
+     * Mobile sale forms use this to show the partial payment and bill options
+     * for the right customer; the server still checks loyalty on every write.
+     */
+    public function loyalCustomers(): array
+    {
+        $ids = $this->loyalCustomerIds();
+
+        if ($ids === []) {
+            return [];
+        }
+
+        try {
+            $rows = $this->supabase->query('customers', [
+                'select' => 'id,name,phone',
+                'id' => 'in.('.implode(',', $ids).')',
+                'limit' => 500,
+            ]);
+
+            return array_values(array_map(fn ($c) => [
+                'id' => $c['id'] ?? null,
+                'name' => $c['name'] ?? null,
+                'phone' => $c['phone'] ?? null,
+            ], $rows));
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
     /**
      * Whether this customer is already classified as a Loyal Customer.
      *

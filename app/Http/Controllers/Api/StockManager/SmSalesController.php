@@ -40,6 +40,10 @@ class SmSalesController extends SmBaseController
             $sales = array_filter($sales, fn ($s) => substr($s['created_at'] ?? '', 0, 10) <= $to);
         }
 
+        $status = strtolower((string) ($request->query('payment_status') ?: $request->query('status', '')));
+        if ($status !== '' && $status !== 'all') {
+            $sales = array_filter($sales, fn ($s) => \App\Services\Invoices\InvoicePaymentService::normaliseStatus($s['payment_status'] ?? 'pending') === $status);
+        }
         $sales = array_values($sales);
         $totalSales = array_sum(array_map(fn ($s) => $s['total'] ?? 0, $sales));
 
@@ -84,6 +88,7 @@ class SmSalesController extends SmBaseController
             'bottleVariants' => $this->bottles->variantStock($branchId),
             'productVarieties' => $this->varieties()->bucketsForProducts($branchId, $productIds),
             'is_products_only' => $this->isProductsOnly($request),
+            'loyalCustomers' => (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->loyalCustomers(),
         ]);
     }
 

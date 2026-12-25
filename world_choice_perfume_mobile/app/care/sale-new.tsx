@@ -7,7 +7,7 @@ import { EmptyView, GoldButton, LoadingView, ErrorView } from '../../components/
 import { SaleSteps, StepFooter } from '../../components/salewizard';
 import { createSale, fetchSaleOptions, type CcEmptyBottleLine, type CcSaleItemInput } from '../../lib/careApi';
 import { formatMoney } from '../../lib/format';
-import { PAYMENT_METHODS, shopToday, type PaymentMethod } from '../../lib/orderPayment';
+import { PAYMENT_METHODS, isLoyalPhone, shopToday, type PaymentMethod } from '../../lib/orderPayment';
 import { lineSellable, productSellable, volumeSellable } from '../../lib/saleRules';
 import { CC_ACCENT, COLORS, RADIUS } from '../../lib/theme';
 
@@ -52,6 +52,8 @@ export default function CareSaleNew() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [createBill, setCreateBill] = useState(false);
+  const [partialPayment, setPartialPayment] = useState(false);
+  const [initialPayment, setInitialPayment] = useState('');
   const [paymentMode, setPaymentMode] = useState<'single' | 'multi'>('single');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [splitAmounts, setSplitAmounts] = useState<Partial<Record<PaymentMethod, string>>>({});
@@ -157,6 +159,12 @@ export default function CareSaleNew() {
     0,
   );
 
+  // Loyal Customers only: partial payment or a credit bill. The server checks again.
+  const isLoyal = isLoyalPhone(customerPhone, data?.loyalCustomers);
+  const initialNumber = parseFloat(initialPayment || '0') || 0;
+  const partialInvalid = partialPayment && (initialNumber <= 0.005 || initialNumber >= total - 0.005);
+  const paymentTarget = partialPayment ? initialNumber : total;
+
   const submit = async () => {
     setBusy(true);
     setSubmitError(null);
@@ -183,6 +191,7 @@ export default function CareSaleNew() {
         ...(createBill
           ? { create_bill: true }
           : {
+              ...(partialPayment ? { partial_payment: true, initial_payment: initialNumber } : {}),
               payment_mode: paymentMode,
               payments:
                 paymentMode === 'single'
@@ -209,7 +218,11 @@ export default function CareSaleNew() {
 
   const canSubmit =
     productLines.length + bottleLines.length > 0 &&
-    (createBill ? customerPhone.trim().length > 0 : paymentMode === 'single' || Math.abs(paymentSum - total) <= 0.01) &&
+    (createBill
+      ? isLoyal && customerPhone.trim().length > 0
+      : partialPayment
+        ? isLoyal && !partialInvalid && (paymentMode === 'single' || Math.abs(paymentSum - initialNumber) <= 0.01)
+        : paymentMode === 'single' || Math.abs(paymentSum - total) <= 0.01) &&
     (saleDate.trim() === todayDate || delayReason.trim().length > 0);
 
   // Forward moves are one step at a time; going back is always free.
@@ -454,9 +467,31 @@ export default function CareSaleNew() {
                 />
               ) : null}
           <ChipRow>
-            <Chip label="Pay now" active={!createBill} onPress={() => setCreateBill(false)} />
-            <Chip label="Create bill" active={createBill} onPress={() => setCreateBill(true)} />
+            <Chip
+              label="Pay now"
+              active={!createBill && !partialPayment}
+              onPress={() => { setCreateBill(false); setPartialPayment(false); }}
+            />
+            {isLoyal ? (
+              <>
+                <Chip
+                  label="Partial payment"
+                  active={partialPayment}
+                  onPress={() => { setCreateBill(false); setPartialPayment(true); }}
+                />
+                <Chip
+                  label="Create bill"
+                  active={createBill}
+                  onPress={() => { setPartialPayment(false); setCreateBill(true); }}
+                />
+              </>
+            ) : null}
           </ChipRow>
+          {!isLoyal ? (
+            <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
+              Partial payment and Create Bill are only for Loyal Customers. Enter the phone of a Loyal Customer on the Customer step.
+            </Text>
+          ) : null}
           {createBill ? (
             <>
               <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
@@ -468,6 +503,26 @@ export default function CareSaleNew() {
             </>
           ) : (
             <>
+          {partialPayment ? (
+            <>
+              <AuthField
+                label="Amount paying now (TZS)"
+                value={initialPayment}
+                onChangeText={setInitialPayment}
+                placeholder="0"
+                icon="cash-outline"
+                keyboardType="numeric"
+              />
+              <Banner
+                kind={partialInvalid ? 'error' : 'success'}
+                message={
+                  partialInvalid
+                    ? `Enter an amount above zero and below ${formatMoney(total)}.`
+                    : `Paying now ${formatMoney(initialNumber)} · Balance later ${formatMoney(Math.max(0, total - initialNumber))}`
+                }
+              />
+            </>
+          ) : null}
           <ChipRow>
             <Chip label="Single" active={paymentMode === 'single'} onPress={() => setPaymentMode('single')} />
             <Chip label="Split" active={paymentMode === 'multi'} onPress={() => setPaymentMode('multi')} />
@@ -493,8 +548,8 @@ export default function CareSaleNew() {
                 />
               ))}
               <Banner
-                kind={Math.abs(paymentSum - total) <= 0.01 ? 'success' : 'error'}
-                message={`Split ${formatMoney(paymentSum)} of ${formatMoney(total)}`}
+                kind={Math.abs(paymentSum - paymentTarget) <= 0.01 ? 'success' : 'error'}
+                message={`Split ${formatMoney(paymentSum)} of ${formatMoney(paymentTarget)}${partialPayment ? ' paying now' : ''}`}
               />
             </>
           ) : null}
@@ -502,7 +557,7 @@ export default function CareSaleNew() {
           )}
 
               <GoldButton
-                label={busy ? 'Completing…' : createBill ? `Create bill · ${formatMoney(total)}` : `Complete sale · ${formatMoney(total)}`}
+                label={busy ? 'Completing…' : createBill ? `Create bill · ${formatMoney(total)}` : partialPayment ? `Partial payment · ${formatMoney(initialNumber)}` : `Complete sale · ${formatMoney(total)}`}
                 icon={createBill ? 'document-text-outline' : 'checkmark-circle-outline'}
                 loading={busy}
                 disabled={!canSubmit}

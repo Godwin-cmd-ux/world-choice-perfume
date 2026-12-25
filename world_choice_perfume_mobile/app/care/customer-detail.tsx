@@ -3,12 +3,13 @@ import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Banner } from '../../components/authkit';
-import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, useAsyncData } from '../../components/adminkit';
+import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, StatGrid, StatTile, useAsyncData } from '../../components/adminkit';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { fetchCustomer } from '../../lib/careApi';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import { staffSession } from '../../lib/staffSession';
 import { CC_ACCENT, RADIUS } from '../../lib/theme';
+import { normalisePaymentStatus, paymentStatusLabel, paymentStatusTint } from '../../lib/paymentStatus';
 
 /**
  * Client record — the website's customer-care/customers/{id}: contact
@@ -76,6 +77,36 @@ export default function CareCustomerDetail() {
             </View>
           </DataCard>
 
+          <GroupLabel>Financial History</GroupLabel>
+          {(() => {
+            const fs = data.invoiceSummary ?? {
+              invoice_count: 0,
+              total_invoiced: 0,
+              total_paid: 0,
+              outstanding_balance: 0,
+              pending_invoices: 0,
+              partially_paid_invoices: 0,
+              paid_invoices: 0,
+            };
+            return (
+              <>
+                <StatGrid>
+                  <StatTile label="Completed Sales" value={fs.paid_invoices} tone="success" />
+                  <StatTile label="Billed Sales" value={fs.pending_invoices} tone="warning" />
+                  <StatTile label="Partially Paid" value={fs.partially_paid_invoices} tone="info" />
+                  <StatTile label="Invoices" value={fs.invoice_count} />
+                  <StatTile label="Total Paid" value={formatMoney(fs.total_paid)} tone="success" />
+                  <StatTile label="Outstanding" value={formatMoney(fs.outstanding_balance)} tone={fs.outstanding_balance > 0.005 ? 'warning' : 'success'} />
+                </StatGrid>
+                {data.isLoyal ? (
+                  <Text style={styles.loyalNote}>
+                    Loyal Customer{fs.credit_limit != null ? ` · Credit limit ${formatMoney(fs.credit_limit)} · Available ${formatMoney(fs.available_credit ?? 0)}` : ''}
+                  </Text>
+                ) : null}
+              </>
+            );
+          })()}
+
           <GroupLabel>Transactions</GroupLabel>
           <ChipRow>
             <Chip label="All Branches" active={data.selected === 'all'} onPress={() => setBranch('all')} />
@@ -92,20 +123,24 @@ export default function CareCustomerDetail() {
           {data.transactions.length === 0 ? (
             <DataCard title="No transactions" subtitle={data.selectedName} />
           ) : (
-            data.transactions.map((txn) => (
-              <DataCard
-                key={String(txn.id)}
-                title={txn.sale_number ?? `Sale #${txn.id}`}
-                subtitle={txn.branch_name ?? null}
-                badge={formatMoney(txn.total)}
-                badgeTone="success"
-                lines={[
-                  formatDateTime(txn.created_at),
-                  txn.payment_summary ?? null,
-                  txn.items.length > 0 ? txn.items.map((it) => `${it.quantity}× ${it.name}`).join(', ') : null,
-                ].filter(Boolean) as string[]}
-              />
-            ))
+            data.transactions.map((txn) => {
+              const statusKey = normalisePaymentStatus(txn.payment_status);
+              return (
+                <DataCard
+                  key={String(txn.id)}
+                  title={txn.sale_number ?? `Sale #${txn.id}`}
+                  subtitle={txn.branch_name ?? null}
+                  badge={`${paymentStatusLabel(txn.payment_status)} · ${formatMoney(txn.total)}`}
+                  badgeTone={statusKey === 'paid' ? 'success' : statusKey === 'partially_paid' ? 'info' : 'warning'}
+                  tint={paymentStatusTint(statusKey)}
+                  lines={[
+                    formatDateTime(txn.created_at),
+                    txn.payment_summary ?? null,
+                    txn.items.length > 0 ? txn.items.map((it) => `${it.quantity}× ${it.name}`).join(', ') : null,
+                  ].filter(Boolean) as string[]}
+                />
+              );
+            })
           )}
 
           <GroupLabel>What {customer.name || 'they'} buys</GroupLabel>
@@ -154,4 +189,5 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   contactLabel: { color: CC_ACCENT.light, fontWeight: '800', fontSize: 12 },
+  loyalNote: { color: CC_ACCENT.light, fontSize: 12, fontWeight: '700', marginTop: 8 },
 });

@@ -5,7 +5,16 @@ import { Banner } from '../../../components/authkit';
 import { baMenu } from '../../../components/basidebar';
 import { AdminPage, BusyOverlay, Chip, ChipRow, DataCard, GroupLabel, useAsyncData } from '../../../components/adminkit';
 import { InvoiceButton } from '../../../components/InvoiceButton';
+import { InvoicePayButton } from '../../../components/InvoicePayButton';
+import { PaymentStatusKey } from '../../../components/PaymentStatusKey';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
+import {
+  PAYMENT_STATUS_FILTERS,
+  normalisePaymentStatus,
+  paymentStatusLabel,
+  paymentStatusTint,
+  type PaymentStatusFilter,
+} from '../../../lib/paymentStatus';
 import { fetchBaSales } from '../../../lib/baApi';
 import { formatDateTime, formatMoney } from '../../../lib/format';
 import { staffSession } from '../../../lib/staffSession';
@@ -21,10 +30,17 @@ export default function BaSales() {
   const [cashierId, setCashierId] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('all');
 
   const { data, error, loading, sessionExpired, reload } = useAsyncData(
-    () => fetchBaSales({ cashier_id: cashierId || undefined, date_from: dateFrom || undefined, date_to: dateTo || undefined }),
-    [cashierId, dateFrom, dateTo],
+    () =>
+      fetchBaSales({
+        cashier_id: cashierId || undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+        payment_status: statusFilter === 'all' ? undefined : statusFilter,
+      }),
+    [cashierId, dateFrom, dateTo, statusFilter],
   );
   const [refreshing, setRefreshing] = useState(false);
 
@@ -34,7 +50,7 @@ export default function BaSales() {
     return null;
   }
 
-  const hasFilters = Boolean(cashierId || dateFrom || dateTo);
+  const hasFilters = Boolean(cashierId || dateFrom || dateTo || statusFilter !== 'all');
 
   return (
     <AdminPage
@@ -87,6 +103,12 @@ export default function BaSales() {
         />
       </ChipRow>
 
+      <ChipRow>
+        {PAYMENT_STATUS_FILTERS.map((f) => (
+          <Chip key={f.key} label={f.label} active={statusFilter === f.key} onPress={() => setStatusFilter(f.key)} />
+        ))}
+      </ChipRow>
+
       {loading && !data ? (
         <LoadingView label="Loading sales…" />
       ) : error && !data ? (
@@ -99,6 +121,7 @@ export default function BaSales() {
         />
       ) : (
         <>
+          <PaymentStatusKey />
           <GroupLabel>Latest first</GroupLabel>
           <DataCard
             title={hasFilters ? 'Filtered total' : 'Total'}
@@ -106,19 +129,37 @@ export default function BaSales() {
             badge={formatMoney(data.totalSales)}
             badgeTone="success"
           />
-          {data.sales.map((sale) => (
-            <DataCard
-              key={String(sale.id)}
-              title={sale.sale_number ?? `Sale #${sale.id}`}
-              subtitle={sale.customer?.name ?? 'Walk-in customer'}
-              badge={formatMoney(sale.total ?? 0)}
-              badgeTone="success"
-              lines={[formatDateTime(sale.created_at), sale.cashier?.name ? `Cashier: ${sale.cashier.name}` : null, sale.payment_summary ?? null].filter(Boolean) as string[]}
-              onPress={() => router.push({ pathname: '/ba/sale-detail', params: { id: String(sale.id) } })}
-            >
-              <InvoiceButton rolePrefix="ba" kind="sales" id={sale.id} />
-            </DataCard>
-          ))}
+          {data.sales.map((sale) => {
+            const statusKey = normalisePaymentStatus(sale.payment_status);
+            const tint = paymentStatusTint(statusKey);
+            const balance = Number(sale.balance ?? (statusKey === 'paid' ? 0 : sale.total ?? 0));
+            return (
+              <DataCard
+                key={String(sale.id)}
+                title={sale.sale_number ?? `Sale #${sale.id}`}
+                subtitle={sale.customer?.name ?? 'Walk-in customer'}
+                badge={paymentStatusLabel(sale.payment_status)}
+                badgeTone={statusKey === 'paid' ? 'success' : statusKey === 'partially_paid' ? 'info' : 'warning'}
+                tint={tint}
+                lines={[
+                  `${formatMoney(sale.total ?? 0)} · Paid ${formatMoney(sale.amount_paid ?? 0)} · Balance ${formatMoney(balance)}`,
+                  formatDateTime(sale.created_at),
+                  sale.cashier?.name ? `Cashier: ${sale.cashier.name}` : null,
+                  sale.payment_summary ?? null,
+                ].filter(Boolean) as string[]}
+                onPress={() => router.push({ pathname: '/ba/sale-detail', params: { id: String(sale.id) } })}
+              >
+                <InvoiceButton rolePrefix="ba" kind="sales" id={sale.id} />
+                {balance > 0.005 ? (
+                  <InvoicePayButton
+                    balance={balance}
+                    accent={BA_ACCENT.main}
+                    onPress={() => router.push({ pathname: '/ba/sale-pay', params: { id: String(sale.id) } })}
+                  />
+                ) : null}
+              </DataCard>
+            );
+          })}
         </>
       )}
 

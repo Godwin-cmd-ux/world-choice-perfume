@@ -315,6 +315,8 @@ class CcCustomerController extends CcBaseController
             'transactions' => $transactions->all(),
             'itemSummary' => $itemSummary,
             'totalSpent' => (float) $transactions->sum('total'),
+            'isLoyal' => (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->isLoyalCustomer((int) $customer['id']),
+            'invoiceSummary' => (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->customerSummary((int) $customer['id']),
             'scope' => $this->scopePayload($request),
         ]);
     }

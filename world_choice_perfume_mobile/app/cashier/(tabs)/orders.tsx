@@ -240,7 +240,7 @@ export default function CashierOrders() {
               {actFor === key ? (
                 <View>
                   {actKind === 'served' ? (
-                    <OrderPaymentForm key={actFor} ref={payRef} total={Number(order.total ?? 0)} accent={CASHIER_ACCENT.main} />
+                    <OrderPaymentForm key={actFor} ref={payRef} total={Number(order.total ?? 0)} accent={CASHIER_ACCENT.main} isLoyal={Boolean((order as { is_loyal?: boolean }).is_loyal)} />
                   ) : null}
                   <View style={styles.noteRow}>
                     <View style={{ flex: 1 }}>

@@ -8,6 +8,7 @@ import { careMenu } from '../../../components/caresidebar';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui';
 import { fetchCcDashboard, type CcSale } from '../../../lib/careApi';
 import { formatDateTime, formatMoney } from '../../../lib/format';
+import { normalisePaymentStatus, paymentStatusLabel, paymentStatusTint } from '../../../lib/paymentStatus';
 import { canUseOrderModule, staffSession } from '../../../lib/staffSession';
 import { CC_ACCENT, COLORS, RADIUS } from '../../../lib/theme';
 
@@ -161,14 +162,15 @@ export default function CareDashboard() {
             <EmptyView icon="cart-outline" title="No sales yet" hint="New sales appear here the moment they are rung up." />
           ) : (
             data.sales.slice(0, 5).map((sale) => {
-              const paid = sale.payment_status ?? 'pending';
+              const statusKey = normalisePaymentStatus(sale.payment_status);
               return (
                 <DataCard
                   key={String(sale.id)}
                   title={sale.sale_number ?? `Sale #${sale.id}`}
                   subtitle={[sale.customer?.name ?? '—', sale.cashier?.name ?? '—'].join(' · ')}
-                  badge={paid}
-                  badgeTone={paid === 'paid' ? 'success' : paid === 'cancelled' ? 'danger' : 'warning'}
+                  badge={paymentStatusLabel(sale.payment_status)}
+                  badgeTone={statusKey === 'paid' ? 'success' : statusKey === 'partially_paid' ? 'info' : 'warning'}
+                  tint={paymentStatusTint(statusKey)}
                   lines={[saleItems(sale), formatDateTime(sale.created_at)]}
                   onPress={() => router.push({ pathname: '/care/sale-detail', params: { id: String(sale.id) } })}
                 />

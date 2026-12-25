@@ -55,9 +55,9 @@ class CcSalesController extends CcBaseController
             $sales = array_filter($sales, fn ($s) => substr($s['created_at'] ?? '', 0, 10) <= $dateTo);
         }
 
-        $status = (string) $request->query('status', '');
-        if ($status !== '') {
-            $sales = array_filter($sales, fn ($s) => ($s['payment_status'] ?? 'pending') === $status);
+        $status = strtolower((string) ($request->query('payment_status') ?: $request->query('status', '')));
+        if ($status !== '' && $status !== 'all') {
+            $sales = array_filter($sales, fn ($s) => \App\Services\Invoices\InvoicePaymentService::normaliseStatus($s['payment_status'] ?? 'pending') === $status);
         }
 
         $sales = collect(array_values($sales));
@@ -102,6 +102,7 @@ class CcSalesController extends CcBaseController
             'bottleVariants' => $this->bottles->variantStock($branchId),
             'productVarieties' => $this->varieties()->bucketsForProducts($branchId, $productIds),
             'is_products_only' => false,
+            'loyalCustomers' => (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->loyalCustomers(),
             'scope' => $this->scopePayload($request),
         ]);
     }

@@ -73,6 +73,10 @@ class CaSalesController extends CaBaseController
         if ($dateTo !== '') {
             $sales = array_filter($sales, fn ($s) => substr($s['created_at'] ?? '', 0, 10) <= $dateTo);
         }
+        $status = strtolower((string) ($request->query('payment_status') ?: $request->query('status', '')));
+        if ($status !== '' && $status !== 'all') {
+            $sales = array_filter($sales, fn ($s) => \App\Services\Invoices\InvoicePaymentService::normaliseStatus($s['payment_status'] ?? 'pending') === $status);
+        }
         $sales = array_values($sales);
 
         $totalSales = array_sum(array_map(fn ($s) => $s['total'] ?? 0, $sales));
@@ -125,6 +129,7 @@ class CaSalesController extends CaBaseController
             'bottleVariants' => $this->bottles->variantStock($branchId),
             'productVarieties' => $this->varieties()->bucketsForProducts($branchId, $productIds),
             'is_products_only' => false,
+            'loyalCustomers' => (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->loyalCustomers(),
             'scope' => $this->scopePayload($request),
         ]);
     }

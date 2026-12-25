@@ -216,7 +216,7 @@ export default function CareOrderDetail() {
                 autoCapitalize="sentences"
               />
               {allowed.includes('served') ? (
-                <OrderPaymentForm key={String(order?.id ?? 'order')} ref={payRef} total={Number(order?.total ?? 0)} accent={CC_ACCENT.main} />
+                <OrderPaymentForm key={String(order?.id ?? 'order')} ref={payRef} total={Number(order?.total ?? 0)} accent={CC_ACCENT.main} isLoyal={Boolean((order as { is_loyal?: boolean } | null)?.is_loyal)} />
               ) : null}
               <View style={styles.actions}>
                 {allowed.map((s) => (

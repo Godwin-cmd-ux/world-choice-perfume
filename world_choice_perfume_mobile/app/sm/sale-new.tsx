@@ -9,7 +9,7 @@ import { BUTTON, COLORS, RADIUS, SM_ACCENT } from '../../lib/theme';
 import { smMenu } from '../../components/smsidebar';
 import { SaleSteps, StepFooter } from '../../components/salewizard';
 import { lineSellable, productSellable, volumeSellable } from '../../lib/saleRules';
-import { PAYMENT_METHODS, shopToday, type PaymentMethod } from '../../lib/orderPayment';
+import { PAYMENT_METHODS, isLoyalPhone, shopToday, type PaymentMethod } from '../../lib/orderPayment';
 
 interface Line {
   key: string;
@@ -48,6 +48,8 @@ export default function SmSaleNew() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [createBill, setCreateBill] = useState(false);
+  const [partialPayment, setPartialPayment] = useState(false);
+  const [initialPayment, setInitialPayment] = useState('');
   const [paymentMode, setPaymentMode] = useState<'single' | 'multi'>('single');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [splitAmounts, setSplitAmounts] = useState<Partial<Record<PaymentMethod, string>>>({});
@@ -141,11 +143,20 @@ export default function SmSaleNew() {
         })).filter((p) => p.amount > 0)
       : [{ method }];
 
-  const paymentTotal = payments.reduce((sum, p) => sum + Number(p.amount ?? (paymentMode === 'single' ? subtotal : 0)), 0);
+  // Loyal Customers only: partial payment or a credit bill. The server checks again.
+  const isLoyal = isLoyalPhone(customerPhone, data?.loyalCustomers);
+  const initialNumber = parseFloat(initialPayment || '0') || 0;
+  const paymentTarget = partialPayment ? initialNumber : subtotal;
+  const partialInvalid = partialPayment && (initialNumber <= 0.005 || initialNumber >= subtotal - 0.005);
+  const paymentTotal = payments.reduce((sum, p) => sum + Number(p.amount ?? (paymentMode === 'single' ? paymentTarget : 0)), 0);
 
   const canSubmit =
     lines.length > 0 &&
-    (createBill ? customerPhone.trim().length > 0 : payments.length > 0 && (paymentMode === 'single' || Math.abs(paymentTotal - subtotal) < 0.01)) &&
+    (createBill
+      ? isLoyal && customerPhone.trim().length > 0
+      : partialPayment
+        ? isLoyal && !partialInvalid && payments.length > 0 && (paymentMode === 'single' || Math.abs(paymentTotal - initialNumber) < 0.01)
+        : payments.length > 0 && (paymentMode === 'single' || Math.abs(paymentTotal - subtotal) < 0.01)) &&
     (saleDate.trim() === todayDate || delayReason.trim().length > 0);
 
   // Forward moves are one step at a time; going back is always free.
@@ -196,7 +207,9 @@ export default function SmSaleNew() {
         customer_phone: customerPhone || undefined,
         sale_date: saleDate.trim() || undefined,
         delay_reason: saleDate.trim() !== todayDate ? (delayReason.trim() || undefined) : undefined,
-        ...(createBill ? { create_bill: true } : { payment_mode: paymentMode, payments }),
+        ...(createBill
+          ? { create_bill: true }
+          : { ...(partialPayment ? { partial_payment: true, initial_payment: initialNumber } : {}), payment_mode: paymentMode, payments }),
         sale_type: saleType,
         items: lines.map((l) => ({
           product_id: l.product_id,
@@ -399,9 +412,31 @@ export default function SmSaleNew() {
                 />
               ) : null}
           <ChipRow>
-            <Chip label="Pay now" active={!createBill} onPress={() => setCreateBill(false)} />
-            <Chip label="Create bill" active={createBill} onPress={() => setCreateBill(true)} />
+            <Chip
+              label="Pay now"
+              active={!createBill && !partialPayment}
+              onPress={() => { setCreateBill(false); setPartialPayment(false); }}
+            />
+            {isLoyal ? (
+              <>
+                <Chip
+                  label="Partial payment"
+                  active={partialPayment}
+                  onPress={() => { setCreateBill(false); setPartialPayment(true); }}
+                />
+                <Chip
+                  label="Create bill"
+                  active={createBill}
+                  onPress={() => { setPartialPayment(false); setCreateBill(true); }}
+                />
+              </>
+            ) : null}
           </ChipRow>
+          {!isLoyal ? (
+            <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
+              Partial payment and Create Bill are only for Loyal Customers. Enter the phone of a Loyal Customer on the Customer step.
+            </Text>
+          ) : null}
           {createBill ? (
             <>
               <Text style={{ color: COLORS.textMuted, fontSize: 12, marginBottom: 8 }}>
@@ -413,6 +448,26 @@ export default function SmSaleNew() {
             </>
           ) : (
             <>
+          {partialPayment ? (
+            <>
+              <AuthField
+                label="Amount paying now (TZS)"
+                value={initialPayment}
+                onChangeText={setInitialPayment}
+                placeholder="0"
+                icon="cash-outline"
+                keyboardType="numeric"
+              />
+              <Banner
+                kind={partialInvalid ? 'error' : 'success'}
+                message={
+                  partialInvalid
+                    ? `Enter an amount above zero and below ${formatMoney(subtotal)}.`
+                    : `Paying now ${formatMoney(initialNumber)} · Balance later ${formatMoney(Math.max(0, subtotal - initialNumber))}`
+                }
+              />
+            </>
+          ) : null}
           <ChipRow>
             <Chip label="Single payment" active={paymentMode === 'single'} onPress={() => setPaymentMode('single')} />
             <Chip label="Split payments" active={paymentMode === 'multi'} onPress={() => setPaymentMode('multi')} />
@@ -436,8 +491,11 @@ export default function SmSaleNew() {
                   keyboardType="numeric"
                 />
               ))}
-              {paymentMode === 'multi' && Math.abs(paymentTotal - subtotal) >= 0.01 && lines.length > 0 ? (
-                <Banner kind="error" message={`Payment breakdown (${formatMoney(paymentTotal)}) must equal the sale total (${formatMoney(subtotal)}).`} />
+              {paymentMode === 'multi' && Math.abs(paymentTotal - paymentTarget) >= 0.01 && lines.length > 0 ? (
+                <Banner
+                  kind="error"
+                  message={`Payment breakdown (${formatMoney(paymentTotal)}) must equal the ${partialPayment ? 'amount paying now' : 'sale total'} (${formatMoney(paymentTarget)}).`}
+                />
               ) : null}
             </>
           )}
@@ -455,7 +513,9 @@ export default function SmSaleNew() {
                 disabled={!canSubmit}
                 accessibilityRole="button"
               >
-                <Text style={styles.submitText}>{createBill ? 'Create bill' : 'Complete sale'}</Text>
+                <Text style={styles.submitText}>
+                  {createBill ? 'Create bill' : partialPayment ? `Partial payment · ${formatMoney(initialNumber)}` : 'Complete sale'}
+                </Text>
               </Pressable>
               <StepFooter onBack={() => goToStep(2)} />
             </>
