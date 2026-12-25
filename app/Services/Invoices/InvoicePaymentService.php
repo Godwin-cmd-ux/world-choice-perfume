@@ -192,14 +192,17 @@ class InvoicePaymentService
      * CREATE BILL: only a customer already classified Loyal Customer is
      * allowed. The sale is completed with payment_status pending, amount paid
      * zero and the full total outstanding. No payment row is created.
+     * PARTIAL PAYMENT: only a Loyal Customer, and only an initial payment
+     * greater than zero and less than the full total. The sale is completed
+     * with payment_status partially_paid and the remaining balance recorded.
      *
      * @return array{
-     *     ok: bool, error: ?string, is_credit: bool, payment_status: string,
+     *     ok: bool, error: ?string, is_credit: bool, is_partial: bool, payment_status: string,
      *     payment_method: ?string, payment_summary: string,
      *     amount_paid: float, balance: float, lines: array<int, array<string, mixed>>
      * }
      */
-    public function resolveCheckout(bool $createBill, $customerId, ?string $mode, array $payments, float $total): array
+    public function resolveCheckout(bool $createBill, $customerId, ?string $mode, array $payments, float $total, bool $partialPayment = false, $initialPayment = null): array
     {
         $total = round($total, 2);
 
@@ -216,12 +219,54 @@ class InvoicePaymentService
                 'ok' => true,
                 'error' => null,
                 'is_credit' => true,
+                'is_partial' => false,
                 'payment_status' => self::STATUS_PENDING,
                 'payment_method' => null,
                 'payment_summary' => 'Credit bill — TZS ' . number_format($total) . ' outstanding',
                 'amount_paid' => 0.0,
                 'balance' => $total,
                 'lines' => [],
+            ];
+        }
+
+        if ($partialPayment) {
+            if (!$customerId) {
+                return $this->checkoutFail('Select a Loyal Customer before accepting a partial payment.');
+            }
+
+            if (!$this->isLoyalCustomer($customerId)) {
+                return $this->checkoutFail('Only Loyal Customers can make a partial payment. Ordinary customers must pay the full amount.');
+            }
+
+            $initial = round((float) $initialPayment, 2);
+
+            if ($initial <= 0) {
+                return $this->checkoutFail('The initial payment must be greater than zero.');
+            }
+
+            if ($total > self::EPS && $initial >= $total - self::EPS) {
+                return $this->checkoutFail('The initial payment must be less than the invoice total. For a full payment choose Complete Sale.');
+            }
+
+            $checked = $this->validatePaymentRequest((string) $mode, $initial, $payments, $total);
+
+            if (!$checked['ok']) {
+                return $this->checkoutFail($checked['error']);
+            }
+
+            $lines = $checked['lines'];
+
+            return [
+                'ok' => true,
+                'error' => null,
+                'is_credit' => false,
+                'is_partial' => true,
+                'payment_status' => self::STATUS_PARTIALLY_PAID,
+                'payment_method' => $lines[0]['method'] ?? null,
+                'payment_summary' => $this->summaryForLines($lines),
+                'amount_paid' => $initial,
+                'balance' => max(0.0, round($total - $initial, 2)),
+                'lines' => $lines,
             ];
         }
 
@@ -235,6 +280,7 @@ class InvoicePaymentService
             'ok' => true,
             'error' => null,
             'is_credit' => false,
+            'is_partial' => false,
             'payment_status' => self::STATUS_PAID,
             'payment_method' => $result['primary_method'],
             'payment_summary' => $result['payment_summary'],
@@ -242,6 +288,24 @@ class InvoicePaymentService
             'balance' => 0.0,
             'lines' => $result['lines'] ?? [],
         ];
+    }
+
+    /**
+     * Summary text for a set of payment lines: "Cash 200,000, M-PESA 100,000".
+     * Used by the partial checkout and the order serve step.
+     *
+     * @param  array<int, array{method: string, amount: float|int|string}>  $lines
+     */
+    public function summaryForLines(array $lines): string
+    {
+        $parts = [];
+
+        foreach ($lines as $line) {
+            $parts[] = SalePaymentService::methodLabel((string) ($line['method'] ?? 'cash'))
+                . ' ' . number_format((float) ($line['amount'] ?? 0));
+        }
+
+        return implode(', ', $parts);
     }
 
     /**
@@ -763,6 +827,7 @@ class InvoicePaymentService
             'ok' => false,
             'error' => $error,
             'is_credit' => false,
+            'is_partial' => false,
             'payment_status' => self::STATUS_PENDING,
             'payment_method' => null,
             'payment_summary' => '',

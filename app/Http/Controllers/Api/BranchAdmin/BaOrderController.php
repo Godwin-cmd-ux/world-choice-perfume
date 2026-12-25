@@ -96,7 +96,7 @@ class BaOrderController extends BaBaseController
         }
 
         if ($next === 'served') {
-            $request->validate(\App\Services\SalePaymentService::rules());
+            $request->validate(\App\Services\SalePaymentService::serveRules($request->boolean('create_bill')));
         }
 
         $userId = $this->performingUserId($request);
@@ -110,7 +110,10 @@ class BaOrderController extends BaBaseController
                 $userId,
                 (string) $request->input('note', ''),
                 $request->input('payment_mode'),
-                (array) $request->input('payments', [])
+                (array) $request->input('payments', []),
+                $request->boolean('create_bill'),
+                $request->boolean('partial_payment'),
+                $request->input('initial_payment')
             );
 
         if (! $result['ok']) {

@@ -115,6 +115,8 @@ class CcSalesController extends CcBaseController
             'payment_mode' => 'required_without:create_bill|nullable|in:single,multi',
             'payments' => 'required_without:create_bill|nullable|array|min:1',
             'create_bill' => 'nullable|boolean',
+            'partial_payment' => 'nullable|boolean',
+            'initial_payment' => 'nullable|numeric|min:0',
             'payments.*.method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
             'items' => 'required_without:empty_bottles|array|min:1',

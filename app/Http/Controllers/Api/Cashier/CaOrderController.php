@@ -110,7 +110,7 @@ class CaOrderController extends CaBaseController
     public function serve(Request $request, int $orderId)
     {
         $this->assertNotMonitoring($request);
-        $request->validate(['note' => 'required|string|max:2000'] + \App\Services\SalePaymentService::rules());
+        $request->validate(['note' => 'required|string|max:2000'] + \App\Services\SalePaymentService::serveRules($request->boolean('create_bill')));
 
         $order = $this->supabase->find('orders', $orderId);
         $supabaseUserId = $this->performingUserId($request);
@@ -125,7 +125,10 @@ class CaOrderController extends CaBaseController
             $supabaseUserId,
             (string) $request->input('note'),
             $request->input('payment_mode'),
-            (array) $request->input('payments', [])
+            (array) $request->input('payments', []),
+            $request->boolean('create_bill'),
+            $request->boolean('partial_payment'),
+            $request->input('initial_payment')
         );
 
         if (! $result['ok']) {

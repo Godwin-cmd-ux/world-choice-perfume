@@ -599,7 +599,7 @@ class OrderWorkflowService
      * @param  array<int, array{method?: string, amount?: mixed}>  $payments
      * @return array{ok: bool, message: string}
      */
-    public function serve(int $orderId, ?int $branchId, $userId, ?string $note, ?string $paymentMode = null, array $payments = []): array
+    public function serve(int $orderId, ?int $branchId, $userId, ?string $note, ?string $paymentMode = null, array $payments = [], bool $createBill = false, bool $partialPayment = false, $initialPayment = null): array
     {
         $order = $this->supabase->find('orders', $orderId);
 
@@ -617,27 +617,94 @@ class OrderWorkflowService
             return $this->fail($this->staleMessage($order, $current));
         }
 
-        // Payment is required when serving: the exact same single/split rules
-        // as a sale checkout (SalePaymentService), checked against the order
-        // total.
-        if (!in_array((string) $paymentMode, ['single', 'multi'], true)) {
-            return $this->fail('Choose a payment method (single or split payment) before serving the order.');
-        }
+        $total = round((float) ($order['total'] ?? 0), 2);
+        $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
 
-        $paymentResult = (new \App\Services\SalePaymentService())->resolve(
-            (string) $paymentMode,
-            $payments,
-            (float) ($order['total'] ?? 0)
-        );
+        $lines = [];
+        $primaryMethod = null;
+        $summary = '';
+        $paymentState = 'paid';
 
-        if (!$paymentResult['ok']) {
-            return $this->fail($paymentResult['error']);
+        if ($createBill) {
+            // Serve on credit: only a Loyal Customer, no payment collected.
+            if (empty($order['customer_id'])) {
+                return $this->fail('Select a Loyal Customer before creating a bill.');
+            }
+
+            if (!$invoicePayments->isLoyalCustomer($order['customer_id'])) {
+                return $this->fail('Only Loyal Customers can be billed. Assign Loyal Customer status in Customer Care first.');
+            }
+
+            $paymentState = 'pending';
+            $summary = 'Credit bill — TZS ' . number_format($total) . ' outstanding';
+        } elseif ($partialPayment) {
+            // Partial payment: only a Loyal Customer, initial amount greater
+            // than zero and less than the full order total.
+            if (empty($order['customer_id'])) {
+                return $this->fail('Select a Loyal Customer before accepting a partial payment.');
+            }
+
+            if (!$invoicePayments->isLoyalCustomer($order['customer_id'])) {
+                return $this->fail('Only Loyal Customers can make a partial payment. Ordinary customers must pay the full amount.');
+            }
+
+            $initial = round((float) $initialPayment, 2);
+
+            if ($initial <= 0) {
+                return $this->fail('The initial payment must be greater than zero.');
+            }
+
+            if ($total > 0.005 && $initial >= $total - 0.005) {
+                return $this->fail('The initial payment must be less than the order total. Use full payment instead.');
+            }
+
+            $checked = $invoicePayments->validatePaymentRequest((string) $paymentMode, $initial, $payments, $total);
+
+            if (!$checked['ok']) {
+                return $this->fail($checked['error']);
+            }
+
+            $lines = $checked['lines'];
+            $primaryMethod = $lines[0]['method'] ?? null;
+            $summary = $invoicePayments->summaryForLines($lines);
+            $paymentState = 'partially_paid';
+        } else {
+            // Full payment: the exact same single/split rules as a sale checkout
+            // (SalePaymentService), checked against the order total.
+            if (!in_array((string) $paymentMode, ['single', 'multi'], true)) {
+                return $this->fail('Choose a payment method (single or split payment) before serving the order.');
+            }
+
+            $paymentResult = (new \App\Services\SalePaymentService())->resolve(
+                (string) $paymentMode,
+                $payments,
+                $total
+            );
+
+            if (!$paymentResult['ok']) {
+                return $this->fail($paymentResult['error']);
+            }
+
+            $lines = $paymentResult['lines'] ?? [[
+                'method' => $paymentResult['primary_method'],
+                'amount' => $total,
+                'reference' => null,
+            ]];
+
+            foreach ($lines as $line) {
+                if (!in_array((string) ($line['method'] ?? ''), \App\Services\SalePaymentService::METHODS, true)) {
+                    return $this->fail('Choose a valid payment method.');
+                }
+            }
+
+            $primaryMethod = $paymentResult['primary_method'];
+            $summary = $paymentResult['payment_summary'];
         }
 
         $collectedPayment = [
-            'status' => 'paid',
-            'method' => $paymentResult['primary_method'],
-            'summary' => $paymentResult['payment_summary'],
+            'status' => $paymentState === 'paid' ? 'paid' : ($paymentState === 'partially_paid' ? 'partial' : 'pending'),
+            'method' => $primaryMethod,
+            'summary' => $summary,
         ];
 
         // Record the one sale that belongs to this order BEFORE the status
@@ -652,21 +719,25 @@ class OrderWorkflowService
             return $this->fail('The order was not served because its sale could not be recorded: ' . $saleResult['message']);
         }
 
-        // Money received is recorded as its own traceable payment rows on the
-        // generated invoice/sale (same ledger as PAY INVOICE). The idempotency
-        // key is tied to the order, so a retry or a racing request can never
-        // book the payment twice.
         $saleId = (int) ($saleResult['sale_id'] ?? 0);
         $saleRow = $saleId > 0 ? $this->supabase->find('sales', $saleId) : null;
 
-        if ($saleRow) {
-            $lines = $paymentResult['lines'] ?? [[
-                'method' => $paymentResult['primary_method'],
-                'amount' => (float) ($order['total'] ?? 0),
-                'reference' => null,
-            ]];
+        // If a later step fails and this call created the sale a moment ago,
+        // remove it again so the order stays picked without a half-made sale.
+        $rollbackSale = function () use ($saleResult, $saleId, $orderId) {
+            if (!empty($saleResult['created']) && $saleId > 0) {
+                $this->supabase->delete('invoice_payments', ['sale_id' => $saleId]);
+                $this->supabase->delete('sale_items', ['sale_id' => $saleId]);
+                $this->supabase->delete('sales', ['id' => $saleId, 'order_id' => $orderId]);
+            }
+        };
 
-            $paymentRecord = (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->recordPayment(
+        if ($saleRow && $lines !== []) {
+            // Money received is recorded as its own traceable payment rows on
+            // the generated invoice/sale (same ledger as PAY INVOICE). The
+            // idempotency key is tied to the order, so a retry or a racing
+            // request can never book the payment twice.
+            $paymentRecord = $invoicePayments->recordPayment(
                 $saleRow,
                 $userId,
                 $lines,
@@ -679,17 +750,12 @@ class OrderWorkflowService
             );
 
             if (!$paymentRecord['ok']) {
-                // If this call created the sale a moment ago, remove it again:
-                // the order stays picked, so a half-made unpaid sale must not
-                // remain in the sales list. A sale that already existed is left
-                // untouched.
-                if (!empty($saleResult['created'])) {
-                    $this->supabase->delete('sale_items', ['sale_id' => $saleId]);
-                    $this->supabase->delete('sales', ['id' => $saleId, 'order_id' => $orderId]);
-                }
+                $rollbackSale();
 
                 return $this->fail('The order was not served because the payment could not be recorded: ' . $paymentRecord['message']);
             }
+        } elseif ($saleRow && $createBill) {
+            $invoicePayments->auditCreditBill($saleRow, $userId);
         }
 
         $now = now()->toIso8601String();
@@ -700,15 +766,20 @@ class OrderWorkflowService
             'status' => 'served',
             'served_at' => $now,
             'completed_at' => $now,
-            'payment_status' => 'paid',
-            'payment_method' => $paymentResult['primary_method'],
-            'paid_at' => $now,
+            'payment_status' => match ($paymentState) {
+                'paid' => 'paid',
+                'partially_paid' => 'partial',
+                default => 'pending',
+            },
+            'payment_method' => $primaryMethod,
+            'paid_at' => $paymentState === 'paid' ? $now : null,
             'updated_at' => $now,
         ];
 
         $updated = $this->supabase->update('orders', $serveData, ['id' => $orderId, 'status' => 'picked']);
 
         if (empty($updated)) {
+            $rollbackSale();
             return $this->fail($this->staleMessage($this->supabase->find('orders', $orderId) ?: [], null));
         }
 

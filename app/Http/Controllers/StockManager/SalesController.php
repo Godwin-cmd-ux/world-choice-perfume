@@ -33,6 +33,10 @@ class SalesController extends Controller
     public function index(Request $request)
     {
         $branchId = $this->scope->activeBranchId();
+        $statusFilter = (string) $request->query('payment_status', 'all');
+        if (!in_array($statusFilter, ['all', 'paid', 'pending', 'partially_paid'], true)) {
+            $statusFilter = 'all';
+        }
 
         $params = $this->scope->branchParams([
             'select' => '*, items:sale_items(*, product:products(id,name,brand)), customer:customers(id,name,phone)',
@@ -64,7 +68,8 @@ class SalesController extends Controller
         $sales = array_values($sales);
         $totalSales = array_sum(array_map(fn($s) => $s['total'] ?? 0, $sales));
 
-        $sales = collect($sales)->map(function ($s) {
+        $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+        $sales = collect($sales)->map(function ($s) use ($invoicePayments) {
             if (isset($s['customer']) && is_array($s['customer'])) $s['customer'] = (object) $s['customer'];
             if (isset($s['items'])) {
                 $s['items'] = collect($s['items'])->map(function ($item) {
@@ -73,8 +78,17 @@ class SalesController extends Controller
                 });
             }
             $s['can_correct'] = $this->saleCanBeCorrected($s);
-            return (object) $s;
+            $obj = (object) $s;
+            $finance = $invoicePayments->financialState($s);
+            $obj->amount_paid = $finance['amount_paid'];
+            $obj->balance = $finance['balance'];
+            $obj->payment_status_normalised = $finance['payment_status'];
+            return $obj;
         });
+
+        if ($statusFilter !== 'all') {
+            $sales = $sales->filter(fn ($s) => ($s->payment_status_normalised ?? '') === $statusFilter)->values();
+        }
 
         // Unfinished sales parked from the New Sale form: this manager's own
         // drafts, or the branch's when a Super Admin is overseeing.
@@ -95,6 +109,7 @@ class SalesController extends Controller
             'drafts' => $drafts,
             'activeBranchName' => $this->scope->activeBranchName(),
             'inCrossBranch' => $this->scope->inCrossBranchMode(),
+            'statusFilter' => $statusFilter,
         ]);
     }
 
@@ -186,6 +201,8 @@ class SalesController extends Controller
             'payment_mode' => 'required_without:create_bill|nullable|in:single,multi',
             'payments' => 'required_without:create_bill|nullable|array|min:1',
             'create_bill' => 'nullable|boolean',
+            'partial_payment' => 'nullable|boolean',
+            'initial_payment' => 'nullable|numeric|min:0',
             'payments.*.method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
             'items' => 'required_without:empty_bottles|array|min:1',
@@ -469,10 +486,12 @@ class SalesController extends Controller
                 $customerId,
                 $validated['payment_mode'] ?? null,
                 $validated['payments'] ?? [],
-                (float) $subtotal
+                (float) $subtotal,
+                (bool) ($validated['partial_payment'] ?? false),
+                $validated['initial_payment'] ?? null
             );
             if (!$checkout['ok']) {
-                $field = ($validated['create_bill'] ?? false) ? 'create_bill' : 'payments';
+                $field = ($validated['create_bill'] ?? false) ? 'create_bill' : (($validated['partial_payment'] ?? false) ? 'initial_payment' : 'payments');
                 return back()->withErrors([$field => $checkout['error']])->withInput();
             }
             $paymentSummary = $checkout['payment_summary'];

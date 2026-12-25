@@ -179,23 +179,110 @@
 
     function setCreateBillAvailability(isLoyal) {
         const btn = document.getElementById('createBillBtn');
+        const partialBtn = document.getElementById('partialPaymentBtn');
         const hint = document.getElementById('createBillHint');
         const flag = document.getElementById('create_bill');
         if (btn) btn.classList.toggle('hidden', !isLoyal);
+        if (partialBtn) partialBtn.classList.toggle('hidden', !isLoyal);
         if (hint) hint.classList.toggle('hidden', !isLoyal);
         if (!isLoyal && flag) flag.value = '0';
+        if (!isLoyal) closePartialPayment();
     }
 
     function preparePaidSale() {
         const flag = document.getElementById('create_bill');
+        const partialFlag = document.getElementById('partial_payment');
+        const initial = document.getElementById('initial_payment');
+        const panel = document.getElementById('partialPaymentPanel');
         if (flag) flag.value = '0';
+        if (partialFlag) partialFlag.value = '0';
+        if (initial) initial.value = '';
+        if (panel) panel.classList.add('hidden');
     }
 
     function submitCreditBill() {
         const flag = document.getElementById('create_bill');
+        const partialFlag = document.getElementById('partial_payment');
+        const initial = document.getElementById('initial_payment');
+        const panel = document.getElementById('partialPaymentPanel');
         const form = document.getElementById('saleForm');
         if (!flag || !form) return;
         flag.value = '1';
+        if (partialFlag) partialFlag.value = '0';
+        if (initial) initial.value = '';
+        if (panel) panel.classList.add('hidden');
+        form.requestSubmit ? form.requestSubmit() : form.submit();
+    }
+
+    // ===================== PARTIAL PAYMENT (Loyal Customer) =====================
+    function partialTarget() {
+        const flag = document.getElementById('partial_payment');
+        if (!flag || flag.value !== '1') return null;
+        const amount = document.getElementById('initialPaymentAmount');
+        return amount ? parseFloat(amount.value || '0') : 0;
+    }
+
+    function closePartialPayment() {
+        const flag = document.getElementById('partial_payment');
+        const panel = document.getElementById('partialPaymentPanel');
+        const initial = document.getElementById('initial_payment');
+        const amount = document.getElementById('initialPaymentAmount');
+        if (flag) flag.value = '0';
+        if (panel) panel.classList.add('hidden');
+        if (initial) initial.value = '';
+        if (amount) amount.value = '';
+        validatePayments();
+    }
+
+    function openPartialPayment() {
+        const btn = document.getElementById('partialPaymentBtn');
+        if (btn && btn.classList.contains('hidden')) return;
+        const panel = document.getElementById('partialPaymentPanel');
+        if (!panel) return;
+        panel.classList.remove('hidden');
+        const flag = document.getElementById('partial_payment');
+        if (flag) flag.value = '1';
+        partialRefresh();
+        const amount = document.getElementById('initialPaymentAmount');
+        if (amount) amount.focus();
+    }
+
+    function partialRefresh() {
+        const total = computeSaleTotal();
+        const initial = partialTarget();
+        const hidden = document.getElementById('initial_payment');
+        if (hidden) hidden.value = (initial !== null && initial > 0) ? String(initial) : '';
+        const totalEl = document.getElementById('partialTotal');
+        if (totalEl) totalEl.textContent = formatMoney(total);
+        const balance = initial === null ? 0 : total - initial;
+        const balEl = document.getElementById('partialBalance');
+        if (balEl) balEl.textContent = formatMoney(Math.max(0, balance));
+        const err = document.getElementById('partialError');
+        if (err) {
+            let msg = '';
+            if (initial !== null) {
+                if (!(initial > 0)) msg = 'Enter an amount greater than zero.';
+                else if (initial >= total) msg = 'The initial payment must be less than the invoice total.';
+            }
+            err.textContent = msg;
+            err.classList.toggle('hidden', msg === '');
+        }
+        validatePayments();
+    }
+
+    function submitPartialPayment() {
+        const total = computeSaleTotal();
+        const initial = parseFloat(document.getElementById('initialPaymentAmount')?.value || '0');
+        if (!(initial > 0)) { alert('Enter an initial payment greater than zero.'); return; }
+        if (initial >= total) { alert('The initial payment must be less than the invoice total. Use Complete Sale for a full payment.'); return; }
+        const flag = document.getElementById('partial_payment');
+        const bill = document.getElementById('create_bill');
+        const initEl = document.getElementById('initial_payment');
+        if (flag) flag.value = '1';
+        if (bill) bill.value = '0';
+        if (initEl) initEl.value = String(initial);
+        if (!validatePayments()) return;
+        const form = document.getElementById('saleForm');
         form.requestSubmit ? form.requestSubmit() : form.submit();
     }
 
@@ -611,7 +698,8 @@
         // cart even while the products step is off screen.
         const paymentTotal = document.getElementById('payment-grand-total');
         if (paymentTotal) paymentTotal.textContent = formatMoney(total);
-        validatePayments();
+        if (document.getElementById('partialPaymentPanel')) partialRefresh();
+        else validatePayments();
     }
 
     // ===================== PAYMENT MODE =====================
@@ -644,15 +732,24 @@
 
     function validatePayments() {
         const mode = document.querySelector('input[name="payment_mode"]:checked')?.value;
-        if (mode !== 'multi') return;
+        if (mode !== 'multi') {
+            const submitBtnEl = document.getElementById('submitBtn');
+            if (submitBtnEl) { submitBtnEl.disabled = false; submitBtnEl.classList.remove('opacity-50'); }
+            return true;
+        }
         const total = computeSaleTotal();
+        // In partial payment the split rows must add up to the amount paying now;
+        // in a full payment they must add up to the sale total.
+        const partial = partialTarget();
+        const target = partial !== null ? partial : total;
         let paymentTotal = 0;
         document.querySelectorAll('.payment-amount').forEach(input => { paymentTotal += parseFloat(input.value || 0); });
         document.getElementById('payment-total').textContent = formatMoney(paymentTotal);
-        const mismatch = Math.abs(paymentTotal - total) > 0.01;
+        const mismatch = Math.abs(paymentTotal - target) > 0.01;
         document.getElementById('payment-mismatch').classList.toggle('hidden', !mismatch);
         document.getElementById('submitBtn').disabled = mismatch;
         document.getElementById('submitBtn').classList.toggle('opacity-50', mismatch);
+        return !mismatch;
     }
 
     // ===================== EMPTY BOTTLES =====================

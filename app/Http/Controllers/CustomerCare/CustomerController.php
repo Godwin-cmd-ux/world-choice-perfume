@@ -349,6 +349,7 @@ class CustomerController extends Controller
             'itemSummary' => $itemSummary,
             'totalSpent' => $transactions->sum('total'),
             'isLoyal' => $this->loyalIdsFor([$customer['id']]) !== [],
+            'invoiceSummary' => (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->customerSummary((int) $customer['id']),
         ]);
     }
 

@@ -116,11 +116,12 @@ class OrderSaleService
         $methodLabel = $method ? str_replace('_', ' ', ucfirst((string) $method)) : null;
         $explicitSummary = null;
 
-        if ($payment !== null && !empty($payment['method'])) {
-            $method = (string) $payment['method'];
+        if ($payment !== null && (array_key_exists('summary', $payment) || !empty($payment['method']))) {
+            $method = !empty($payment['method']) ? (string) $payment['method'] : null;
             // The serve step records the confirmed payment rows through
             // InvoicePaymentService straight after this call; the sale starts
-            // pending so those rows settle it to PAID.
+            // pending so those rows settle it to PAID or PARTIALLY PAID. A
+            // credit bill creates no payment rows and stays PENDING.
             $isPaid = false;
             $explicitSummary = $payment['summary'] ?? null;
         }

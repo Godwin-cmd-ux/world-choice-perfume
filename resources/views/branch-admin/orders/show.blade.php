@@ -84,7 +84,7 @@
                             <input type="hidden" name="status" value="{{ $s }}">
                             <input type="hidden" name="note">
                             @if($s === 'served')
-                                @include('partials.order-payment', ['total' => $order->total, 'accent' => 'amber'])
+                                @include('partials.order-payment', ['total' => $order->total, 'accent' => 'amber', 'isLoyal' => $isLoyal ?? false])
                             @endif
                             <button type="submit" class="mt-3 bg-amber-500 hover:opacity-90 text-white px-4 py-2 rounded-lg">
                                 <i class="fas fa-arrow-right mr-1"></i>

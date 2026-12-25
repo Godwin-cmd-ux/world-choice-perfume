@@ -20,7 +20,7 @@
     $presetClass = fn($active) => $active
         ? 'px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200'
         : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200';
-    $statusTabs = ['all' => 'All', 'paid' => 'Paid', 'pending' => 'Pending', 'partially_paid' => 'Partially Paid'];
+    $statusTabs = ['all' => 'All Sales', 'paid' => 'Completed Sales', 'pending' => 'Billed Sales', 'partially_paid' => 'Partially Paid Sales'];
     $rangeParams = array_filter([
         'date_from' => $filterFrom ?: null,
         'date_to' => $filterTo ?: null,
@@ -64,7 +64,7 @@
         <a href="{{ route('cashier.sales.index', ['all' => 1]) }}" class="{{ $presetClass($showAll) }}">All dates</a>
     </div>
     <div class="flex flex-wrap items-center gap-2 mt-3 border-t pt-3">
-        <span class="text-xs text-gray-400">Payment status:</span>
+        <span class="text-xs text-gray-400">Sales category:</span>
         @foreach($statusTabs as $key => $label)
             <a href="{{ route('cashier.sales.index', array_merge($rangeParams, ['payment_status' => $key, 'q' => ($search ?? '') ?: null])) }}"
                class="{{ ($statusFilter ?? 'all') === $key ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200' }}">{{ $label }}</a>

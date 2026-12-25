@@ -17,7 +17,7 @@
 
 @section('content')
 @php
-    $statusTabs = ['all' => 'All', 'paid' => 'Paid', 'pending' => 'Pending', 'partially_paid' => 'Partially Paid'];
+    $statusTabs = ['all' => 'All Sales', 'paid' => 'Completed Sales', 'pending' => 'Billed Sales', 'partially_paid' => 'Partially Paid Sales'];
     $statusBadge = function ($status) {
         return match ($status) {
             'paid' => 'bg-green-100 text-green-800',
@@ -47,7 +47,7 @@
         <button type="submit" class="px-4 py-2 rounded-lg bg-amber-700 text-white text-sm"><i class="fas fa-filter mr-1"></i> Filter</button>
     </form>
     <div class="flex flex-wrap items-center gap-2 mt-3 border-t pt-3">
-        <span class="text-xs text-gray-400">Payment status:</span>
+        <span class="text-xs text-gray-400">Sales category:</span>
         @foreach($statusTabs as $key => $label)
             <a href="{{ route('customer-care.sales.index', array_filter(['date_from' => request('date_from'), 'date_to' => request('date_to'), 'payment_status' => $key, 'q' => ($search ?? '') ?: null], fn ($v) => $v !== null && $v !== '')) }}"
                class="{{ ($statusFilter ?? 'all') === $key ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200' }}">{{ $label }}</a>

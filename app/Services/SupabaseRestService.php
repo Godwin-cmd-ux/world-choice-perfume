@@ -604,7 +604,7 @@ class SupabaseRestService
                 'supplier','payment_method','payment_summary','delay_reason',
                 // Credit billing figures. Without these a bill or a PAY INVOICE
                 // update lost its amount paid and balance on the way out.
-                'amount_paid','balance',
+                'amount_paid','balance','order_id',
             ],
             'sale_items' => [
                 'sale_id','product_id','quantity','unit_price','unit_cost','total',

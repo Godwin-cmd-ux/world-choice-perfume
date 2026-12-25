@@ -302,6 +302,8 @@ class SaleController extends Controller
             'payment_mode' => 'required_without:create_bill|nullable|in:single,multi',
             'payments' => 'required_without:create_bill|nullable|array|min:1',
             'create_bill' => 'nullable|boolean',
+            'partial_payment' => 'nullable|boolean',
+            'initial_payment' => 'nullable|numeric|min:0',
             'payments.*.method' => 'required|' . \App\Services\SalePaymentService::methodRule(),
             'payments.*.amount' => 'required_if:payment_mode,multi|nullable|numeric|min:0',
             'items' => 'required_without:empty_bottles|array|min:1',
@@ -573,10 +575,12 @@ class SaleController extends Controller
                 $customerId,
                 $validated['payment_mode'] ?? null,
                 $validated['payments'] ?? [],
-                (float) $subtotal
+                (float) $subtotal,
+                (bool) ($validated['partial_payment'] ?? false),
+                $validated['initial_payment'] ?? null
             );
             if (!$checkout['ok']) {
-                $field = ($validated['create_bill'] ?? false) ? 'create_bill' : 'payments';
+                $field = ($validated['create_bill'] ?? false) ? 'create_bill' : (($validated['partial_payment'] ?? false) ? 'initial_payment' : 'payments');
                 return back()->withErrors([$field => $checkout['error']])->withInput();
             }
             $paymentSummary = $checkout['payment_summary'];

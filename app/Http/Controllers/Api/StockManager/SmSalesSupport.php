@@ -284,10 +284,13 @@ trait SmSalesSupport
             $customerId,
             $validated['payment_mode'] ?? null,
             $validated['payments'] ?? [],
-            (float) $subtotal
+            (float) $subtotal,
+            (bool) ($validated['partial_payment'] ?? false),
+            $validated['initial_payment'] ?? null
         );
         if (! $checkout['ok']) {
-            $this->fail([($validated['create_bill'] ?? false) ? 'create_bill' : 'payments' => $checkout['error']]);
+            $field = ($validated['create_bill'] ?? false) ? 'create_bill' : (($validated['partial_payment'] ?? false) ? 'initial_payment' : 'payments');
+            $this->fail([$field => $checkout['error']]);
         }
         $paymentSummary = $checkout['payment_summary'];
         $primaryMethod = $checkout['payment_method'];

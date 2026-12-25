@@ -17,12 +17,29 @@
 @endsection
 
 @section('content')
+@php
+    $statusFilter = $statusFilter ?? 'all';
+    $statusTabs = ['all' => 'All Sales', 'paid' => 'Completed Sales', 'pending' => 'Billed Sales', 'partially_paid' => 'Partially Paid Sales'];
+    $statusBadge = fn ($status) => match ($status) {
+        'paid' => 'bg-green-100 text-green-800',
+        'partially_paid' => 'bg-blue-100 text-blue-800',
+        default => 'bg-amber-100 text-amber-800',
+    };
+@endphp
 <div class="bg-white rounded-xl shadow p-4 mb-6">
     <form method="GET" class="flex gap-3 items-end flex-wrap">
+        <input type="hidden" name="payment_status" value="{{ $statusFilter }}">
         <input type="date" name="date_from" value="{{ request('date_from') }}" class="px-3 py-2 border rounded-lg text-sm" onchange="this.form.submit()">
         <input type="date" name="date_to" value="{{ request('date_to') }}" class="px-3 py-2 border rounded-lg text-sm" onchange="this.form.submit()">
         <button type="submit" style="background-color: #F89A1E;" class="text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-filter mr-1"></i> Filter</button>
     </form>
+    <div class="flex flex-wrap items-center gap-2 mt-3 border-t pt-3">
+        <span class="text-xs text-gray-400">Sales category:</span>
+        @foreach($statusTabs as $key => $label)
+            <a href="{{ route('stock-manager.sales.index', array_filter(['date_from' => request('date_from'), 'date_to' => request('date_to'), 'payment_status' => $key === 'all' ? null : $key], fn ($v) => $v !== null && $v !== '')) }}"
+               class="{{ $statusFilter === $key ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200' }}">{{ $label }}</a>
+        @endforeach
+    </div>
 </div>
 
 
@@ -41,6 +58,9 @@
                     <th class="text-left px-4">Payment</th>
                     <th class="text-left px-4">Type</th>
                     <th class="text-right px-4">Total</th>
+                    <th class="text-right px-4">Paid</th>
+                    <th class="text-right px-4">Balance</th>
+                    <th class="text-left px-4">Status</th>
                     <th class="text-left px-4">Date</th>
                     <th class="text-center px-4">Action</th>
                 </tr>
@@ -69,10 +89,16 @@
                             </span>
                         </td>
                         <td class="px-4 text-right font-medium">TZS {{ number_format($sale->total) }}</td>
+                        <td class="px-4 text-right text-gray-700">TZS {{ number_format($sale->amount_paid ?? 0) }}</td>
+                        <td class="px-4 text-right {{ ($sale->balance ?? 0) > 0 ? 'font-semibold text-amber-700' : 'text-gray-400' }}">TZS {{ number_format($sale->balance ?? 0) }}</td>
+                        <td class="px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold {{ $statusBadge($sale->payment_status_normalised ?? 'pending') }}">{{ \App\Services\Invoices\InvoicePaymentService::statusLabel($sale->payment_status_normalised ?? 'pending') }}</span></td>
                         <td class="px-4 text-gray-500 text-xs">{{ \Carbon\Carbon::parse($sale->created_at)->setTimezone('Africa/Dar_es_Salaam')->format('M d, H:i') }}</td>
                         <td class="px-4 text-center">
                             <div class="inline-flex items-center justify-center gap-3">
                                 <a href="{{ route('stock-manager.sales.show', $sale->id) }}" class="text-emerald-600 hover:text-emerald-800" title="View sale"><i class="fas fa-eye"></i></a>
+                                @if(($sale->balance ?? 0) > 0.005)
+                                    <a href="{{ route('invoices.sales.pay', $sale->id) }}" class="text-amber-700 hover:underline text-xs font-semibold" title="Pay Invoice"><i class="fas fa-money-bill-wave mr-1"></i>Pay</a>
+                                @endif
                                 @include('partials.invoice-link', ['saleId' => $sale->id, 'compact' => true])
                                 @include('partials.sale-change-actions', [
                                     'sale' => $sale,
@@ -84,7 +110,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" class="py-12 text-center text-gray-400">
+                        <td colspan="11" class="py-12 text-center text-gray-400">
                             <i class="fas fa-receipt text-3xl mb-2 block"></i>
                             No sales yet
                         </td>

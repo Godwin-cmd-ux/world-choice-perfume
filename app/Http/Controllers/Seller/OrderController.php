@@ -58,6 +58,7 @@ class OrderController extends Controller
             'userId' => $userId,
             'nameRoute' => 'seller.orders.personal-name',
             'canName' => $this->workflow->isOwnedBy((array) $order, $userId),
+            'isLoyal' => (new \App\Services\Invoices\InvoicePaymentService($this->supabase))->isLoyalCustomer($order->customer_id ?? ($order->customer->id ?? 0)),
         ]);
     }
 
@@ -77,7 +78,7 @@ class OrderController extends Controller
         }
 
         if ($next === 'served') {
-            $request->validate(\App\Services\SalePaymentService::rules());
+            $request->validate(\App\Services\SalePaymentService::serveRules($request->boolean('create_bill')));
         }
 
         $userId = auth()->user()->supabase_id ?? auth()->id();
@@ -91,7 +92,10 @@ class OrderController extends Controller
                 $userId,
                 $request->note,
                 $request->input('payment_mode'),
-                (array) $request->input('payments', [])
+                (array) $request->input('payments', []),
+                $request->boolean('create_bill'),
+                $request->boolean('partial_payment'),
+                $request->input('initial_payment')
             );
 
         return $result['ok']

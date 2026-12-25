@@ -82,7 +82,7 @@
             @if($order->status === 'picked' && (in_array((string) ($order->assigned_to ?? ''), [(string) (auth()->user()->supabase_id ?? auth()->id())], true) || in_array((string) ($order->cashier_id ?? ''), [(string) (auth()->user()->supabase_id ?? auth()->id())], true)))
                 <form action="{{ route('cashier.orders.serve', $order->id) }}" method="POST" onsubmit="return attachOrderNote(this)" class="w-full">@csrf
                     <input type="hidden" name="note">
-                    @include('partials.order-payment', ['total' => $order->total, 'accent' => 'amber'])
+                    @include('partials.order-payment', ['total' => $order->total, 'accent' => 'amber', 'isLoyal' => $isLoyal ?? false])
                     <button type="submit" style="background-color: #F89A1E;" class="mt-3 hover:opacity-90 text-white px-4 py-2 rounded-lg font-bold"><i class="fas fa-hand-holding mr-1"></i> Mark as Served</button>
                 </form>
             @endif

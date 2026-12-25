@@ -56,6 +56,30 @@ class SalePaymentService
     }
 
     /**
+     * Rules for the order-serve form. Serving on credit (create bill) needs no
+     * payment fields; full and partial payment keep the sale checkout rules.
+     */
+    public static function serveRules(bool $createBill = false): array
+    {
+        $rules = [
+            'create_bill' => 'nullable|boolean',
+            'partial_payment' => 'nullable|boolean',
+            'initial_payment' => 'nullable|numeric|min:0',
+        ];
+
+        if ($createBill) {
+            return $rules + [
+                'payment_mode' => 'nullable|in:single,multi',
+                'payments' => 'nullable|array',
+                'payments.*.method' => 'nullable|' . self::methodRule(),
+                'payments.*.amount' => 'nullable|numeric|min:0',
+            ];
+        }
+
+        return $rules + self::rules();
+    }
+
+    /**
      * @param  array<int, array{method?: string, amount?: mixed}>  $payments
      * @return array{ok: bool, error: ?string, payment_summary: string, primary_method: string, parts: array<int, string>, total_paid: float}
      */

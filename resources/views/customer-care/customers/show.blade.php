@@ -77,6 +77,21 @@
             </div>
         </div>
 
+        @php
+            $fs = $invoiceSummary ?? ['invoice_count' => 0, 'total_paid' => 0, 'outstanding_balance' => 0, 'paid_invoices' => 0, 'partially_paid_invoices' => 0, 'pending_invoices' => 0];
+        @endphp
+        <div class="bg-white rounded-xl shadow p-6">
+            <h3 class="font-semibold text-sm mb-3"><i class="fas fa-file-invoice-dollar mr-1 text-amber-600"></i> Financial History</h3>
+            <div class="grid grid-cols-2 gap-3 text-sm">
+                <div><p class="text-[10px] text-gray-400 uppercase">Completed Sales</p><p class="font-semibold text-green-700">{{ $fs['paid_invoices'] }}</p></div>
+                <div><p class="text-[10px] text-gray-400 uppercase">Billed Sales</p><p class="font-semibold text-amber-700">{{ $fs['pending_invoices'] }}</p></div>
+                <div><p class="text-[10px] text-gray-400 uppercase">Partially Paid</p><p class="font-semibold text-blue-700">{{ $fs['partially_paid_invoices'] }}</p></div>
+                <div><p class="text-[10px] text-gray-400 uppercase">Invoices</p><p class="font-semibold">{{ $fs['invoice_count'] }}</p></div>
+                <div><p class="text-[10px] text-gray-400 uppercase">Total Paid</p><p class="font-semibold text-green-700">TZS {{ number_format($fs['total_paid']) }}</p></div>
+                <div><p class="text-[10px] text-gray-400 uppercase">Outstanding</p><p class="font-semibold text-amber-700">TZS {{ number_format($fs['outstanding_balance']) }}</p></div>
+            </div>
+        </div>
+
         <div class="flex gap-3">
             <a href="{{ route('customer-care.customers.index') }}"
                class="flex-1 text-center px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50">

@@ -56,7 +56,13 @@ class SalesController extends Controller
             }));
         }
 
-        $sales = collect($rows)->map(function ($sale) {
+        $statusFilter = (string) $request->query('payment_status', 'all');
+        if (!in_array($statusFilter, ['all', 'paid', 'pending', 'partially_paid'], true)) {
+            $statusFilter = 'all';
+        }
+
+        $invoicePayments = new \App\Services\Invoices\InvoicePaymentService($this->supabase);
+        $sales = collect($rows)->map(function ($sale) use ($invoicePayments) {
             if (isset($sale['cashier']) && is_array($sale['cashier'])) {
                 $sale['cashier'] = (object) $sale['cashier'];
             }
@@ -70,8 +76,18 @@ class SalesController extends Controller
             $sale['items_count'] = collect($sale['items'] ?? [])->sum('quantity');
             $sale['is_website'] = $this->isWebsiteSale($sale);
 
-            return (object) $sale;
+            $obj = (object) $sale;
+            $finance = $invoicePayments->financialState($sale);
+            $obj->amount_paid = $finance['amount_paid'];
+            $obj->balance = $finance['balance'];
+            $obj->payment_status_normalised = $finance['payment_status'];
+
+            return $obj;
         });
+
+        if ($statusFilter !== 'all') {
+            $sales = $sales->filter(fn ($s) => ($s->payment_status_normalised ?? '') === $statusFilter)->values();
+        }
 
         $branches = collect($this->supabase->query('branches', [
             'select' => 'id,name',
@@ -84,6 +100,7 @@ class SalesController extends Controller
             'totalSales' => $sales->sum('total'),
             'totalTransactions' => $sales->count(),
             'websiteTransactions' => $sales->where('is_website', true)->count(),
+            'statusFilter' => $statusFilter,
         ]);
     }
 

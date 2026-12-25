@@ -27,6 +27,8 @@
     <input type="hidden" name="customer_id" id="customer_id" value="">
     <input type="hidden" name="sale_type" id="sale_type" value="retail">
     <input type="hidden" name="create_bill" id="create_bill" value="0">
+    <input type="hidden" name="partial_payment" id="partial_payment" value="0">
+    <input type="hidden" name="initial_payment" id="initial_payment" value="">
     @include('partials.sale-draft-fields', ['draft' => $draft ?? null])
 
     {{-- Progress rail. Later steps unlock one at a time; finished ones stay
@@ -206,7 +208,30 @@
                     <span class="text-sm text-gray-500">Payment Total:</span>
                     <span id="payment-total" class="font-bold text-sm">TZS 0</span>
                 </div>
-                <p id="payment-mismatch" class="hidden text-xs text-red-500"><i class="fas fa-exclamation-triangle mr-1"></i> Payment total must equal the sale total.</p>
+                <p id="payment-mismatch" class="hidden text-xs text-red-500"><i class="fas fa-exclamation-triangle mr-1"></i> Payment total must match the amount being paid.</p>
+            </div>
+
+            {{-- PARTIAL PAYMENT — Loyal Customer only. The single/multi payment
+                 controls above collect the initial amount entered here. --}}
+            <div id="partialPaymentPanel" class="hidden mt-4 p-4 rounded-lg border-2 border-blue-300 bg-blue-50 space-y-3">
+                <div class="flex items-center gap-2 text-blue-800 font-semibold text-sm"><i class="fas fa-hand-holding-usd"></i> Partial Payment</div>
+                <div>
+                    <label for="initialPaymentAmount" class="block text-xs font-semibold text-gray-600 mb-1">Amount paying now (TZS)</label>
+                    <input type="number" id="initialPaymentAmount" step="0.01" min="0.01" placeholder="e.g. 200000" class="w-full px-3 py-2 border rounded-lg text-sm" oninput="partialRefresh()">
+                </div>
+                <div class="flex justify-between text-sm">
+                    <span class="text-gray-600">Invoice total</span>
+                    <span id="partialTotal" class="font-semibold">TZS 0</span>
+                </div>
+                <div class="flex justify-between text-sm">
+                    <span class="text-gray-600">Outstanding balance</span>
+                    <span id="partialBalance" class="font-bold text-blue-800">TZS 0</span>
+                </div>
+                <p class="text-xs text-gray-500">Use the payment method (or split methods) above for the amount paying now.</p>
+                <p id="partialError" class="hidden text-xs text-red-600"></p>
+                <button type="button" onclick="submitPartialPayment()" class="w-full px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition">
+                    <i class="fas fa-check-circle mr-1"></i> Confirm Partial Payment
+                </button>
             </div>
 
             <div class="mt-5 pt-4 border-t space-y-3">
@@ -246,12 +271,15 @@
                 <button type="button" id="createBillBtn" class="hidden px-5 py-2.5 rounded-lg border-2 border-amber-600 text-amber-700 text-sm font-semibold hover:bg-amber-50 transition" onclick="submitCreditBill()">
                     <i class="fas fa-file-invoice mr-1"></i> Create Bill
                 </button>
+                <button type="button" id="partialPaymentBtn" class="hidden px-5 py-2.5 rounded-lg border-2 border-blue-600 text-blue-700 text-sm font-semibold hover:bg-blue-50 transition" onclick="openPartialPayment()">
+                    <i class="fas fa-hand-holding-usd mr-1"></i> Partial Payment
+                </button>
                 <button type="submit" style="background-color: #F89A1E;" class="px-6 py-2.5 rounded-lg text-white text-sm font-semibold hover:opacity-90 transition" id="submitBtn" onclick="preparePaidSale()">
                     <i class="fas fa-check-circle mr-1"></i> Complete Sale
                 </button>
             </div>
         </div>
-        <p id="createBillHint" class="hidden mt-2 text-xs text-amber-700"><i class="fas fa-star mr-1"></i> Loyal Customer — you can create a credit bill and collect the payment later.</p>
+        <p id="createBillHint" class="hidden mt-2 text-xs text-amber-700"><i class="fas fa-star mr-1"></i> Loyal Customer — you can create a credit bill or accept a partial payment.</p>
     </section>
 </form>
 
