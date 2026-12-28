@@ -2,54 +2,93 @@
 
 namespace Tests\Feature;
 
+use App\Services\SupabaseService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
- * The staff login page is hidden behind the company secret code.
+ * Staff sign in with the email and password already on their account.
  *
- * Visiting /login must prompt for the code and must not render the email and
- * password form until the code has been accepted, and the form must not be
- * submittable by posting to /login directly either.
+ * The company secret code guards staff registration only, so /login must
+ * render the form immediately and POST /login must accept credentials without
+ * the code having been entered first.
  */
-class LoginStaffGateTest extends TestCase
+class StaffLoginTest extends TestCase
 {
-    public function test_login_page_prompts_for_the_staff_code_when_not_verified(): void
-    {
-        $response = $this->get('/login');
+    use RefreshDatabase;
 
-        $response->assertOk();
-        $response->assertViewIs('auth.staff-code');
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // SupabaseService's request-level cache outlives a single test.
+        SupabaseService::clearCache();
     }
 
-    public function test_the_login_form_is_not_exposed_before_verification(): void
+    public function test_the_login_page_shows_the_email_and_password_form_without_a_secret_code(): void
     {
         $response = $this->get('/login');
-
-        $response->assertDontSee('Sign in to your staff account');
-        $response->assertDontSee('name="password"', false);
-    }
-
-    public function test_login_page_shows_the_form_once_the_code_is_verified(): void
-    {
-        $response = $this->withSession(['staff_access_verified' => true])->get('/login');
 
         $response->assertOk();
         $response->assertViewIs('auth.login');
         $response->assertSee('Sign in to your staff account');
+        $response->assertSee('name="email"', false);
+        $response->assertSee('name="password"', false);
     }
 
-    public function test_posting_login_without_the_code_does_not_authenticate(): void
+    public function test_staff_sign_in_with_the_credentials_already_on_their_account(): void
     {
+        $this->fakeUsers();
+
         $response = $this->post('/login', [
-            'email' => 'someone@example.co.tz',
-            'password' => 'secret-password',
+            'email' => 'amina@worldchoiceperfume.com',
+            'password' => 'correct-horse',
         ]);
 
-        // Never a bare code page: the controller redirects back to /login
-        // with a notice saying the company secret code has to be re-entered,
-        // instead of silently discarding what was typed.
-        $response->assertRedirect(route('login'));
-        $response->assertSessionHas('staff_access_notice');
+        $this->assertAuthenticated();
+        $response->assertRedirect(route('cashier.dashboard'));
+    }
+
+    public function test_a_wrong_password_is_still_rejected(): void
+    {
+        $this->fakeUsers();
+
+        $response = $this->post('/login', [
+            'email' => 'amina@worldchoiceperfume.com',
+            'password' => 'not-the-password',
+        ]);
+
         $this->assertGuest();
+        $response->assertSessionHasErrors('email');
+    }
+
+    /**
+     * The Supabase answers the sign-in flow reads: the account row, then the
+     * audit write it records after a successful sign-in.
+     */
+    private function fakeUsers(): void
+    {
+        Http::fake(function (Request $request) {
+            $url = urldecode($request->url());
+
+            if (str_contains($url, '/rest/v1/users')) {
+                return Http::response([[
+                    'id' => 7,
+                    'name' => 'Amina',
+                    'email' => 'amina@worldchoiceperfume.com',
+                    'phone' => '0712345678',
+                    'password' => Hash::make('correct-horse'),
+                    'role' => 'cashier',
+                    'status' => 'active',
+                    'branch_id' => null,
+                    'otp_verified' => true,
+                ]], 200);
+            }
+
+            return Http::response([], 201);
+        });
     }
 }
