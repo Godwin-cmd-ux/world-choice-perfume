@@ -292,20 +292,35 @@ class StockTransferController extends Controller
             }
 
             // Per-product variety buckets with stock > 0, keyed by product id —
-            // the form shows each oil fragrance product only the varieties it
-            // was actually bottled into at this branch.
+            // the form shows each product only the volumes it was actually
+            // bottled into (or bought in) at this branch.
+            //
+            // A products-based branch (Head Quarters-Mikocheni) holds complete
+            // products, not bottle tracking. Its row lists every volume that has
+            // stock, on its own, with no box / logo / colour to pick and no
+            // 10ml limit.
+            $productsBased = $this->scope->branchIsProductsBased($branchId);
             $productVarieties = [];
             $allowedBottleVolumes = $this->scope->allowedBottleVolumeNumbers($branchId);
             foreach ($varietyStock as $pid => $pidVarieties) {
                 $volumes = [];
                 foreach ($pidVarieties as $v => $variantsInStock) {
-                    // Products-based branches bottle only 10ml; other variety
-                    // buckets stay out of their transfer form.
-                    if (!in_array((int) $v, $allowedBottleVolumes, true)) {
-                        continue;
-                    }
                     if (array_sum($variantsInStock) <= 0) {
                         continue; // This product has none of this volume.
+                    }
+                    if ($productsBased) {
+                        $volumes[] = [
+                            'volume' => (int) $v,
+                            'label' => $this->bottles->volumeLabel((int) $v),
+                            'available' => array_sum($variantsInStock),
+                            'variants' => [],
+                        ];
+
+                        continue;
+                    }
+                    // Autonomous branches bottle only the volumes they may ship.
+                    if (!in_array((int) $v, $allowedBottleVolumes, true)) {
+                        continue;
                     }
                     $variants = [];
                     foreach ($this->bottles->variantBuckets((int) $v) as $key) {
@@ -337,18 +352,22 @@ class StockTransferController extends Controller
             $data['productVarieties'] = $productVarieties;
             $data['hasVarietyTracking'] = ! empty($productVarieties);
 
-            // Fallback picker for products stocked in before variety tracking:
+            // Fallback picker for products stocked in before volume tracking:
             // every volume this branch may ship, with the varieties that volume
             // supports. The form then still lets the volume be picked and the
-            // transfer records which bottling was sent.
+            // transfer records which bottling was sent. A products-based branch
+            // gets every volume, with no variety to pick.
             $volumeChoices = [];
-            foreach ($allowedBottleVolumes as $v) {
+            $choiceVolumes = $productsBased ? BottleStockService::VOLUMES : $allowedBottleVolumes;
+            foreach ($choiceVolumes as $v) {
                 $variants = [];
-                foreach ($this->bottles->variantBuckets((int) $v) as $key) {
-                    $variants[] = [
-                        'key' => $key,
-                        'label' => $this->bottles->variantLabel($key, (int) $v),
-                    ];
+                if (! $productsBased) {
+                    foreach ($this->bottles->variantBuckets((int) $v) as $key) {
+                        $variants[] = [
+                            'key' => $key,
+                            'label' => $this->bottles->variantLabel($key, (int) $v),
+                        ];
+                    }
                 }
                 $volumeChoices[] = [
                     'volume' => (int) $v,
@@ -357,6 +376,9 @@ class StockTransferController extends Controller
                 ];
             }
             $data['bottleVolumeChoices'] = $volumeChoices;
+            // False for a products-based branch: it ships complete products, so
+            // the form asks for the volume only and never for a bottle variety.
+            $data['tracksBottleVariety'] = ! $productsBased;
 
             $options = [];
             foreach ($rows as $r) {
@@ -564,6 +586,11 @@ class StockTransferController extends Controller
         // The source branch decides which bottlings may cross its boundary:
         // products-based branches work with 10ml only.
         $allowedBottleVolumes = $this->scope->allowedBottleVolumeNumbers($fromBranchId);
+        // A products-based branch (Head Quarters-Mikocheni) ships complete
+        // products. Its rows state the volume only — never a bottle variety —
+        // and every volume it holds stock of is allowed.
+        $productsBased = $this->scope->branchIsProductsBased($fromBranchId);
+        $productVolumeChoices = $productsBased ? BottleStockService::VOLUMES : $allowedBottleVolumes;
 
         if ($type === 'product') {
             $rows = $this->supabase->queryFresh('branch_stock', [
@@ -652,8 +679,32 @@ class StockTransferController extends Controller
                     $productVarietyTotal += array_sum($volVariants);
                 }
                 $volumeInt = (int) $varietyVolume;
-                if ($varietyVolume !== '' && ! in_array($volumeInt, $allowedBottleVolumes, true)) {
+                if ($volumeInt > 0 && ! in_array($volumeInt, $productVolumeChoices, true)) {
                     $errors[] = 'Select a valid bottle volume for '.($productMap[$pid]['name'] ?? 'product').'.';
+
+                    continue;
+                }
+                if ($productsBased) {
+                    // Complete products: no bottle variety and no variety stock.
+                    if ($volumeInt <= 0 && $productVarietyTotal > 0) {
+                        $errors[] = 'Select the bottle volume for '.($productMap[$pid]['name'] ?? 'product').'.';
+
+                        continue;
+                    }
+                    $resolved[] = [
+                        'quantity' => $qty,
+                        'columns' => [
+                            'product_id' => $pid,
+                            'name' => $productMap[$pid]['name'] ?? null,
+                            'unit_cost' => (float) ($stock['buying_cost'] ?? 0),
+                            'unit_price' => (float) ($stock['selling_price'] ?? 0),
+                            'variety_unit_price' => null,
+                            'category' => $stock['category'] ?? null,
+                            'supplier' => $stock['supplier'] ?? null,
+                            'volume' => $volumeInt > 0 ? (string) $volumeInt : null,
+                            'variant' => null,
+                        ],
+                    ];
 
                     continue;
                 }

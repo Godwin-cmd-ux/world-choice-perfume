@@ -124,6 +124,85 @@ class StockTransferVolumeTest extends TestCase
     }
 
     // ========================
+    // Products-based branch (Head Quarters-Mikocheni)
+    // ========================
+
+    public function test_a_products_based_branch_lists_every_volume_in_stock_without_a_variety(): void
+    {
+        $this->fakeSupabase(tracked: true, category: 'products_based');
+
+        $this->actingAsStockManager()->get('/stock-manager/stock-transfers/create?type=product')
+            ->assertOk()
+            ->assertViewHas('tracksBottleVariety', false)
+            ->assertViewHas('productVarieties', function ($varieties): bool {
+                return isset($varieties['2'])
+                    && $varieties['2'][0]['volume'] === 50
+                    && $varieties['2'][0]['available'] === 5
+                    && $varieties['2'][0]['variants'] === [];
+            })
+            ->assertViewHas('bottleVolumeChoices', function ($choices): bool {
+                return count($choices) === 6 && $choices[4]['volume'] === 50 && $choices[4]['variants'] === [];
+            });
+    }
+
+    public function test_a_products_based_branch_transfers_a_volume_without_a_variety(): void
+    {
+        $state = $this->fakeSupabase(tracked: true, category: 'products_based');
+
+        $this->actingAsStockManager()
+            ->post('/stock-manager/stock-transfers', [
+                'type' => 'product',
+                'to_branch_id' => self::TO_BRANCH,
+                'officer_name' => 'Amina Yusuf',
+                'officer_phone' => '0754000111',
+                'items' => [[
+                    'product_id' => 2,
+                    'quantity' => 3,
+                    'volume' => '50',
+                    'variant' => '',
+                ]],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $item = $this->firstInsert($state, 'stock_transfer_items');
+        $this->assertSame('50', (string) $item['volume']);
+        $this->assertEmpty($item['variant'] ?? null);
+
+        // No bottle tracking: no variety bucket is touched.
+        $this->assertSame([], array_values(array_filter(
+            $state->inserts,
+            fn (array $insert): bool => $insert['table'] === 'branch_stock_varieties'
+        )));
+
+        $movement = $this->firstInsert($state, 'stock_movements');
+        $this->assertSame(-3, (int) $movement['quantity']);
+        $this->assertStringContainsString('50ml', (string) $movement['notes']);
+    }
+
+    public function test_a_products_based_branch_rejects_a_volume_it_does_not_use(): void
+    {
+        $state = $this->fakeSupabase(tracked: true, category: 'products_based');
+
+        $this->actingAsStockManager()
+            ->post('/stock-manager/stock-transfers', [
+                'type' => 'product',
+                'to_branch_id' => self::TO_BRANCH,
+                'officer_name' => 'Amina Yusuf',
+                'officer_phone' => '0754000111',
+                'items' => [[
+                    'product_id' => 2,
+                    'quantity' => 1,
+                    'volume' => '7',
+                    'variant' => '',
+                ]],
+            ])
+            ->assertSessionHasErrors('items');
+
+        $this->assertSame([], $state->inserts);
+    }
+
+    // ========================
     // Helpers
     // ========================
 
@@ -143,11 +222,11 @@ class StockTransferVolumeTest extends TestCase
         return $this->be($user);
     }
 
-    private function fakeSupabase(bool $tracked = false): object
+    private function fakeSupabase(bool $tracked = false, string $category = 'autonomous'): object
     {
         $state = (object) [
             'branches' => [
-                ['id' => self::FROM_BRANCH, 'name' => 'Kinondoni branch', 'category' => 'autonomous', 'is_active' => 'true'],
+                ['id' => self::FROM_BRANCH, 'name' => 'Head Quarters-Mikocheni', 'category' => $category, 'is_active' => 'true'],
                 ['id' => self::TO_BRANCH, 'name' => 'Dodoma branch', 'category' => 'autonomous', 'is_active' => 'true'],
             ],
             'branchStock' => [

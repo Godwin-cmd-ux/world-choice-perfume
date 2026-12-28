@@ -119,7 +119,7 @@
                             <tr>
                                 <th class="text-left py-3 px-4">Item</th>
                                 @if($type === 'product')
-                                    <th class="text-left px-4">Bottle Variety</th>
+                                    <th class="text-left px-4">{{ ($tracksBottleVariety ?? true) ? 'Bottle Variety' : 'Bottle Volume' }}</th>
                                 @endif
                                 <th class="text-left px-4">Available</th>
                                 <th class="text-right px-4 w-28">Quantity</th>
@@ -160,6 +160,10 @@
     const OPTIONS = @json($viewOptions);
     const BOTTLE_VARIETIES = @json($productVarieties ?? []);
     const BOTTLE_VOLUME_CHOICES = @json($bottleVolumeChoices ?? []);
+    // Products-based branches (Head Quarters-Mikocheni) ship complete products:
+    // the volume is listed, but there is no box / logo / colour to pick and no
+    // bottle stock to check.
+    const TRACKS_VARIETY = @json($tracksBottleVariety ?? true);
     const OLD_ITEMS = @json(old('items') ?? []);
 
     const FIELD_NAMES = {
@@ -433,6 +437,8 @@
             const o = optionBy(row.key);
             if (TYPE !== 'product' || !o) return false;
             const recorded = BOTTLE_VARIETIES[String(o.product_id)] || [];
+            // No bottle tracking: only a volume that has stock must be picked.
+            if (!TRACKS_VARIETY) return recorded.length > 0 && row.volume === '';
             if (recorded.length) return !row.volume || !row.variant;
             return row.volume !== '' && row.variant === '';
         };
@@ -454,7 +460,9 @@
         const missingVariety = TYPE === 'product' && state.rows.some(needsVariety);
         qtyHint.textContent = state.rows.length > 0 && !qtyValid
             ? (missingVariety
-                ? 'Pick the bottle volume and variety for every row that has bottle varieties, and set a valid quantity for every row.'
+                ? (TRACKS_VARIETY
+                    ? 'Pick the bottle volume and variety for every row that has bottle varieties, and set a valid quantity for every row.'
+                    : 'Pick the bottle volume for every row that has volume stock, and set a valid quantity for every row.')
                 : 'Set a valid quantity for every row (at least 1 and no more than the available stock).')
             : '';
     }
@@ -500,6 +508,8 @@
                 const recordedVolumes = opt ? (BOTTLE_VARIETIES[String(opt.product_id)] || []) : [];
                 const trackedVolumes = recordedVolumes.length > 0;
                 const offeredVolumes = trackedVolumes ? recordedVolumes : (opt ? BOTTLE_VOLUME_CHOICES : []);
+                // Declared here so the fallback list also works without a variety.
+                let bucket = null;
 
                 if (opt && offeredVolumes.length) {
                     const volSel = document.createElement('select');
@@ -516,9 +526,15 @@
                         const op = document.createElement('option');
                         op.value = bv.volume;
                         let text = bv.label;
+                        const variants = bv.variants || [];
                         if (trackedVolumes) {
-                            const from = bv.variants.reduce((m, v) => (v.price || 0) > 0 && (m === 0 || v.price < m) ? v.price : m, 0);
-                            text += ' — ' + bv.variants.reduce((s, v) => s + (v.available || 0), 0) + ' in stock' + (from > 0 ? ' · from TZS ' + Number(from).toLocaleString() : '');
+                            if (!TRACKS_VARIETY) {
+                                // Complete products: the volume stands alone.
+                                text += ' — ' + (bv.available || 0) + ' in stock';
+                            } else {
+                                const from = variants.reduce((m, v) => (v.price || 0) > 0 && (m === 0 || v.price < m) ? v.price : m, 0);
+                                text += ' — ' + variants.reduce((s, v) => s + (v.available || 0), 0) + ' in stock' + (from > 0 ? ' · from TZS ' + Number(from).toLocaleString() : '');
+                            }
                         }
                         op.textContent = text;
                         if (String(bv.volume) === String(row.volume)) op.selected = true;
@@ -526,7 +542,9 @@
                     });
                     tdVariety.appendChild(volSel);
 
-                    if (row.volume) {
+                    // The volume alone is the whole choice when the branch has no
+                    // bottle tracking, so no variety and no variety price follow.
+                    if (row.volume && TRACKS_VARIETY) {
                         const varSel = document.createElement('select');
                         varSel.name = `items[${index}][variant]`;
                         varSel.className = 'w-full border border-gray-300 rounded-lg text-sm px-2 py-2 bg-white focus:ring-2 focus:ring-emerald-500';
@@ -535,7 +553,7 @@
                         varBlank.value = '';
                         varBlank.textContent = 'Select variety…';
                         varSel.appendChild(varBlank);
-                        const bucket = offeredVolumes.find(bv => String(bv.volume) === String(row.volume));
+                        bucket = offeredVolumes.find(bv => String(bv.volume) === String(row.volume));
                         // Tracked varieties show their stock; untracked ones
                         // list the variety name only.
                         ((bucket && bucket.variants) || []).forEach(v => {
