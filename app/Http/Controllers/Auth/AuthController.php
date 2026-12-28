@@ -28,14 +28,11 @@ class AuthController extends Controller
 
     public function showLoginForm(Request $request)
     {
-        // The login page itself is hidden behind the staff secret code. Until
-        // the code is verified we render only the code prompt, never the form.
-        if (! EnsureStaffAccess::hasAccess($request)) {
-            return view('auth.staff-code');
-        }
-
-        // Keep the session flag in step with the grant cookie, so the page
-        // below (and the registration links on it) behave as they always did.
+        // Staff sign in with the email and password already on their account.
+        // The company secret code only guards staff *registration* now (the
+        // modal on this page), so the sign-in form is always ready to use.
+        // Keep the session flag in step with the grant cookie, so the
+        // registration links behave as they always did.
         EnsureStaffAccess::rememberSessionFlag($request);
 
         return view('auth.login');
@@ -105,21 +102,8 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        // Guard against posting the login form without first entering the
-        // staff secret code on /login. A grant cookie issued when the code was
-        // verified also satisfies this, so a session that expired underneath
-        // an open form no longer dumps the member back on the code screen.
-        if (! EnsureStaffAccess::hasAccess($request)) {
-            // Never answer a credential POST with a bare code page: say why,
-            // and hand back the address they had already typed.
-            return redirect()
-                ->route('login')
-                ->with('staff_access_notice', 'Your staff access verification has expired. Please re-enter the company secret code, then sign in again.')
-                ->withInput(['email' => $request->input('email')]);
-        }
-
-        EnsureStaffAccess::rememberSessionFlag($request);
-
+        // Credentials are the only thing standing between a member and their
+        // dashboard: the account details the super admin set must be enough.
         $credentials = $request->validate([
             'email' => 'required|email',
             'password' => 'required',

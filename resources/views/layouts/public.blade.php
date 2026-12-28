@@ -111,10 +111,12 @@
                         <a href="{{ route('logout') }}" class="text-sm text-gray-400 hover:text-white transition">Logout</a>
                     @endauth
                     {{-- Always rendered: the staff sign-in entry point must not
-                         disappear just because a session happens to be alive. --}}
-                    <button onclick="document.getElementById('staffLoginModal').classList.remove('hidden')" class="text-sm font-medium text-gray-300 hover:text-gold-400 transition flex items-center gap-1">
+                         disappear just because a session happens to be alive.
+                         Straight to the email + password form — the company
+                         secret code guards registration only. --}}
+                    <a href="{{ route('login') }}" class="text-sm font-medium text-gray-300 hover:text-gold-400 transition flex items-center gap-1">
                         <i class="fas fa-user-lock"></i> Staff Login
-                    </button>
+                    </a>
                 </div>
 
                 <!-- Mobile Menu Toggle -->
@@ -148,9 +150,8 @@
                 @auth
                     <a href="{{ route(\App\Support\StaffDashboard::fallbackRoute(auth()->user()->role)) }}" class="block px-4 py-3 rounded-lg bg-gold-500/10 text-gold-400"><i class="fas fa-tachometer-alt mr-2"></i> Dashboard</a>
                 @endauth
-                {{-- Always rendered — same rule as the desktop nav above.
-                     Tap → company secret code → the sign-in form. --}}
-                <button onclick="document.getElementById('staffLoginModal').classList.remove('hidden')" class="block w-full text-left px-4 py-3 rounded-lg bg-gold-500/10 text-gold-400"><i class="fas fa-sign-in-alt mr-2"></i> Staff Login</button>
+                {{-- Always rendered — same rule as the desktop nav above. --}}
+                <a href="{{ route('login') }}" class="block w-full text-left px-4 py-3 rounded-lg bg-gold-500/10 text-gold-400"><i class="fas fa-sign-in-alt mr-2"></i> Staff Login</a>
             </div>
         </div>
     </nav>
@@ -332,7 +333,7 @@
     </script>
     @yield('modals')
 
-    <!-- Staff Login Secret Code Modal -->
+    <!-- Staff Registration Secret Code Modal -->
     <div id="staffLoginModal" data-swipe-block class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
         <div class="bg-dark-800 border border-dark-600 rounded-2xl p-8 max-w-sm w-full shadow-2xl">
             <div class="text-center">
@@ -340,7 +341,7 @@
                     <i class="fas fa-user-lock text-gold-400 text-2xl"></i>
                 </div>
                 <h3 class="font-display text-xl font-bold text-white mb-2">Staff Access</h3>
-                <p class="text-gray-400 text-sm mb-6">Enter the company secret code to access staff pages</p>
+                <p class="text-gray-400 text-sm mb-6">Enter the company secret code to register a staff account</p>
 
                 @if($errors->has('secret_code'))
                     <div class="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-2 rounded-xl mb-4 text-sm">

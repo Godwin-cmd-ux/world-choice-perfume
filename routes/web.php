@@ -211,13 +211,11 @@ Route::get('/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::post('/verify-staff-access', [AuthController::class, 'verifyStaffAccess'])->name('verify-staff-access');
 
-// The sign-in page is gated by the staff secret code inside
-// showLoginForm(), not by `guest`. Leaving /login in the guest group meant
-// an already-signed-in staff member who reached it was bounced to the
-// landing page, and a member who had just re-entered the code could be sent
-// away from the form they asked for. The flow the site promises — Staff
-// Login → company secret code → the sign-in form, ready to use — now always
-// completes.
+// Staff sign in with the email and password already on their account. The
+// page is deliberately outside the `guest` group: an already-signed-in member
+// who reaches it is sent on by the controller, while a member coming back from
+// a password reset still gets the form they asked for. The company secret code
+// guards staff registration only (see `staff.access` below).
 Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
 Route::post('/login', [AuthController::class, 'login']);
 
