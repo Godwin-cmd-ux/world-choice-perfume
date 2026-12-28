@@ -337,6 +337,27 @@ class StockTransferController extends Controller
             $data['productVarieties'] = $productVarieties;
             $data['hasVarietyTracking'] = ! empty($productVarieties);
 
+            // Fallback picker for products stocked in before variety tracking:
+            // every volume this branch may ship, with the varieties that volume
+            // supports. The form then still lets the volume be picked and the
+            // transfer records which bottling was sent.
+            $volumeChoices = [];
+            foreach ($allowedBottleVolumes as $v) {
+                $variants = [];
+                foreach ($this->bottles->variantBuckets((int) $v) as $key) {
+                    $variants[] = [
+                        'key' => $key,
+                        'label' => $this->bottles->variantLabel($key, (int) $v),
+                    ];
+                }
+                $volumeChoices[] = [
+                    'volume' => (int) $v,
+                    'label' => $this->bottles->volumeLabel((int) $v),
+                    'variants' => $variants,
+                ];
+            }
+            $data['bottleVolumeChoices'] = $volumeChoices;
+
             $options = [];
             foreach ($rows as $r) {
                 $pid = (int) ($r['product_id'] ?? 0);
@@ -616,33 +637,37 @@ class StockTransferController extends Controller
                     continue;
                 }
 
-                // Oil fragrance products are bottled into specific volumes and
-                // varieties (box / logo / color) — require the exact variety so
-                // the transfer records which bottling was shipped. Only
-                // varieties THIS product was bottled into at stock-in are
-                // accepted. Products stocked in before variety tracking (no
-                // records at all) may transfer without a variety.
-                $isOil = ($productMap[$pid]['category'] ?? ($stock['category'] ?? '')) === 'Oil Fragrance';
-                $varietyVolume = '';
-                $varietyVariant = '';
+                // Bottled products are packed into specific volumes and
+                // varieties (box / logo / color). When this product has variety
+                // stock at the branch, the exact bottling must be picked so the
+                // transfer records which one was shipped — and only the
+                // varieties THIS product was bottled into are accepted.
+                // Products stocked in before variety tracking (no records at
+                // all) may still state a volume; it is recorded, but not
+                // checked against variety stock.
+                $varietyVolume = trim((string) ($ri['volume'] ?? ''));
+                $varietyVariant = trim((string) ($ri['variant'] ?? ''));
                 $productVarietyTotal = 0;
                 foreach (($varietyStock[$pid] ?? []) as $volVariants) {
                     $productVarietyTotal += array_sum($volVariants);
                 }
-                if ($isOil && $productVarietyTotal > 0) {
-                    $varietyVolume = trim((string) ($ri['volume'] ?? ''));
-                    $varietyVariant = trim((string) ($ri['variant'] ?? ''));
-                    $volumeInt = (int) $varietyVolume;
-                    if ($varietyVolume === '' || ! in_array($volumeInt, $allowedBottleVolumes, true)) {
-                        $errors[] = 'Select the bottle volume for '.($productMap[$pid]['name'] ?? 'product').'.';
+                $volumeInt = (int) $varietyVolume;
+                if ($varietyVolume !== '' && ! in_array($volumeInt, $allowedBottleVolumes, true)) {
+                    $errors[] = 'Select a valid bottle volume for '.($productMap[$pid]['name'] ?? 'product').'.';
 
-                        continue;
-                    }
-                    if (! in_array($varietyVariant, $this->bottles->variantBuckets($volumeInt), true)) {
-                        $errors[] = 'Select the bottle variety (box / logo / color) for '.($productMap[$pid]['name'] ?? 'product').'.';
+                    continue;
+                }
+                if ($varietyVolume !== '' && ! in_array($varietyVariant, $this->bottles->variantBuckets($volumeInt), true)) {
+                    $errors[] = 'Select the bottle variety (box / logo / color) for '.($productMap[$pid]['name'] ?? 'product').'.';
 
-                        continue;
-                    }
+                    continue;
+                }
+                if ($varietyVolume === '' && $productVarietyTotal > 0) {
+                    $errors[] = 'Select the bottle volume for '.($productMap[$pid]['name'] ?? 'product').'.';
+
+                    continue;
+                }
+                if ($varietyVolume !== '' && $productVarietyTotal > 0) {
                     $varietyAvailable = (int) ($varietyStock[$pid][$volumeInt][$varietyVariant] ?? 0);
                     if ($varietyAvailable <= 0) {
                         $errors[] = ($productMap[$pid]['name'] ?? 'product').' — '.$this->bottles->volumeLabel($volumeInt)
@@ -663,7 +688,7 @@ class StockTransferController extends Controller
                 // the bucket's recorded price is used, falling back to the
                 // product's branch price.
                 $varietyPrice = null;
-                if ($isOil && $varietyVolume !== '' && $varietyVariant !== '') {
+                if ($varietyVolume !== '' && $varietyVariant !== '') {
                     $varietyPrice = (float) trim((string) ($ri['variety_price'] ?? ''));
                     if ($varietyPrice <= 0) {
                         $varietyPrice = (new ProductVarietyStockService($this->supabase))
@@ -684,8 +709,8 @@ class StockTransferController extends Controller
                         'variety_unit_price' => $varietyPrice !== null ? round($varietyPrice, 2) : null,
                         'category' => $stock['category'] ?? null,
                         'supplier' => $stock['supplier'] ?? null,
-                        'volume' => $isOil ? (string) (int) $varietyVolume : null,
-                        'variant' => $isOil ? $varietyVariant : null,
+                        'volume' => $varietyVolume !== '' ? (string) $volumeInt : null,
+                        'variant' => $varietyVariant !== '' ? $varietyVariant : null,
                     ],
                 ];
             }

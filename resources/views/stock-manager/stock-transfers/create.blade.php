@@ -159,6 +159,7 @@
     const TYPE = @json($type);
     const OPTIONS = @json($viewOptions);
     const BOTTLE_VARIETIES = @json($productVarieties ?? []);
+    const BOTTLE_VOLUME_CHOICES = @json($bottleVolumeChoices ?? []);
     const OLD_ITEMS = @json(old('items') ?? []);
 
     const FIELD_NAMES = {
@@ -424,14 +425,16 @@
         const submitBtn = document.getElementById('submit-btn');
         const qtyHint = document.getElementById('quantity-hint');
 
-        // Oil fragrance products must have a bottle volume + variety picked
-        // — unless the product has no variety records (stocked in before
-        // variety tracking), in which case it transfers without one.
+        // Every product that has bottle varieties at this branch must state
+        // which volume and variety ships — whatever its category. Products
+        // stocked in before variety tracking may state a volume too; once one
+        // is picked the variety must follow.
         const needsVariety = (row) => {
             const o = optionBy(row.key);
-            return TYPE === 'product' && o && o.category === 'Oil Fragrance'
-                && (BOTTLE_VARIETIES[String(o.product_id)] || []).length > 0
-                && (!row.volume || !row.variant);
+            if (TYPE !== 'product' || !o) return false;
+            const recorded = BOTTLE_VARIETIES[String(o.product_id)] || [];
+            if (recorded.length) return !row.volume || !row.variant;
+            return row.volume !== '' && row.variant === '';
         };
 
         let total = 0;
@@ -451,7 +454,7 @@
         const missingVariety = TYPE === 'product' && state.rows.some(needsVariety);
         qtyHint.textContent = state.rows.length > 0 && !qtyValid
             ? (missingVariety
-                ? 'Pick the bottle volume and variety for every Oil Fragrance row, and set a valid quantity for every row.'
+                ? 'Pick the bottle volume and variety for every row that has bottle varieties, and set a valid quantity for every row.'
                 : 'Set a valid quantity for every row (at least 1 and no more than the available stock).')
             : '';
     }
@@ -490,7 +493,15 @@
             if (TYPE === 'product') {
                 const tdVariety = document.createElement('td');
                 tdVariety.className = 'py-3 px-4';
-                if (opt && opt.category === 'Oil Fragrance') {
+                // Products with recorded variety stock offer only the bottlings
+                // they actually have. Others fall back to every volume this
+                // branch may ship, so a volume can still be picked and recorded
+                // on the transfer.
+                const recordedVolumes = opt ? (BOTTLE_VARIETIES[String(opt.product_id)] || []) : [];
+                const trackedVolumes = recordedVolumes.length > 0;
+                const offeredVolumes = trackedVolumes ? recordedVolumes : (opt ? BOTTLE_VOLUME_CHOICES : []);
+
+                if (opt && offeredVolumes.length) {
                     const volSel = document.createElement('select');
                     volSel.name = `items[${index}][volume]`;
                     volSel.className = 'w-full border border-gray-300 rounded-lg text-sm px-2 py-2 bg-white focus:ring-2 focus:ring-emerald-500 mb-2';
@@ -499,12 +510,17 @@
                     volBlank.value = '';
                     volBlank.textContent = 'Select volume…';
                     volSel.appendChild(volBlank);
-                    // Only volumes with stock at this branch are offered.
-                    (BOTTLE_VARIETIES[String(opt.product_id)] || []).forEach(bv => {
+                    // Tracked products show what the branch actually holds;
+                    // untracked ones list the volume on its own.
+                    offeredVolumes.forEach(bv => {
                         const op = document.createElement('option');
                         op.value = bv.volume;
-                        const from = bv.variants.reduce((m, v) => (v.price || 0) > 0 && (m === 0 || v.price < m) ? v.price : m, 0);
-                        op.textContent = bv.label + ' — ' + bv.variants.reduce((s, v) => s + (v.available || 0), 0) + ' in stock' + (from > 0 ? ' · from TZS ' + Number(from).toLocaleString() : '');
+                        let text = bv.label;
+                        if (trackedVolumes) {
+                            const from = bv.variants.reduce((m, v) => (v.price || 0) > 0 && (m === 0 || v.price < m) ? v.price : m, 0);
+                            text += ' — ' + bv.variants.reduce((s, v) => s + (v.available || 0), 0) + ' in stock' + (from > 0 ? ' · from TZS ' + Number(from).toLocaleString() : '');
+                        }
+                        op.textContent = text;
                         if (String(bv.volume) === String(row.volume)) op.selected = true;
                         volSel.appendChild(op);
                     });
@@ -519,12 +535,15 @@
                         varBlank.value = '';
                         varBlank.textContent = 'Select variety…';
                         varSel.appendChild(varBlank);
-                        const bucket = (BOTTLE_VARIETIES[String(opt.product_id)] || []).find(bv => String(bv.volume) === String(row.volume));
-                        // Only varieties with stock are offered.
+                        const bucket = offeredVolumes.find(bv => String(bv.volume) === String(row.volume));
+                        // Tracked varieties show their stock; untracked ones
+                        // list the variety name only.
                         ((bucket && bucket.variants) || []).forEach(v => {
                             const op = document.createElement('option');
                             op.value = v.key;
-                            op.textContent = v.label + ' — ' + (v.available || 0) + ' in stock' + ((v.price || 0) > 0 ? ' · TZS ' + Number(v.price).toLocaleString() : '');
+                            op.textContent = v.label
+                                + (typeof v.available === 'number' ? ' — ' + v.available + ' in stock' : '')
+                                + ((v.price || 0) > 0 ? ' · TZS ' + Number(v.price).toLocaleString() : '');
                             if (String(v.key) === String(row.variant)) op.selected = true;
                             varSel.appendChild(op);
                         });
