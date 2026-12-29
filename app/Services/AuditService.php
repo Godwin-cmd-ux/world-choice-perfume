@@ -29,7 +29,8 @@ class AuditService
         ?string $auditableType = null,
         ?string $auditableId = null,
         array $oldValues = [],
-        array $newValues = []
+        array $newValues = [],
+        bool $notifyAdmin = true
     ): void {
         $user = auth()->user();
         $userId = $user?->supabase_id ?? $user?->id ?? null;
@@ -50,6 +51,12 @@ class AuditService
             ]);
         } catch (\Throwable $e) {
             Log::warning("AuditService: audit_logs insert failed for {$action}: " . $e->getMessage());
+        }
+
+        // Some corrections only belong in the durable trail. When
+        // $notifyAdmin is false the super-admin feed is skipped on purpose.
+        if (!$notifyAdmin) {
+            return;
         }
 
         try {

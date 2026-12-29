@@ -971,6 +971,11 @@ class StockManagerController extends Controller
         $oldPrice = $stock['selling_price'] ?? 0;
         $newPrice = $stock['selling_price'] ?? 0;
 
+        // A products-based branch (Head Quarters-Mikocheni) sells complete
+        // products. Its correction is a plain count: no empty bottles are
+        // needed and no bottle stock moves, and the super-admin is not paged.
+        $directCount = $this->scope->branchIsProductsBased($branchId);
+
         // Plan the variety and bottle changes before writing anything. An
         // increase must have enough empty bottles, exactly like a normal oil
         // fragrance stock entry, otherwise the whole edit is rejected.
@@ -1009,7 +1014,7 @@ class StockManagerController extends Controller
                         // Increase: add the whole difference to the largest bucket.
                         if (!empty($flat)) {
                             $bucket = $flat[0];
-                            if (!$this->hasBottlesForVariety($branchId, (int) $bucket['volume'], (string) $bucket['variant'], $delta)) {
+                            if (!$directCount && !$this->hasBottlesForVariety($branchId, (int) $bucket['volume'], (string) $bucket['variant'], $delta)) {
                                 $available = $this->bottles->availableVariantQuantity(
                                     $this->bottleSourceBranchId($branchId),
                                     (int) $bucket['volume'],
@@ -1064,6 +1069,9 @@ class StockManagerController extends Controller
                     $adjustment['variant'],
                     $adjustment['delta']
                 );
+                if ($directCount) {
+                    continue;
+                }
                 $this->adjustBottleStockForVariety(
                     $branchId,
                     $adjustment['volume'],
@@ -1102,7 +1110,8 @@ class StockManagerController extends Controller
                 'branch_stock',
                 (string) $stockId,
                 ['quantity' => $oldQty],
-                ['quantity' => $newQty]
+                ['quantity' => $newQty],
+                !$directCount
             );
         }
 
@@ -1145,9 +1154,14 @@ class StockManagerController extends Controller
         $isBottledProduct = $volume > 0 && $variant !== '';
         $quantityDelta = $newQty - $oldQty;
 
+        // A products-based branch (Head Quarters-Mikocheni) holds complete
+        // products, so its correction needs no bottles and moves no bottle
+        // stock. The super-admin is not paged for it either.
+        $directCount = $this->scope->branchIsProductsBased($branchId);
+
         // A manual increase of a bottled product consumes more empty bottles,
         // so check the exact bucket before writing anything.
-        if ($isBottledProduct && $quantityDelta > 0 && !$this->hasBottlesForVariety($branchId, $volume, $variant, $quantityDelta)) {
+        if (!$directCount && $isBottledProduct && $quantityDelta > 0 && !$this->hasBottlesForVariety($branchId, $volume, $variant, $quantityDelta)) {
             $available = $this->bottles->availableVariantQuantity(
                 $this->bottleSourceBranchId($branchId),
                 $volume,
@@ -1164,7 +1178,7 @@ class StockManagerController extends Controller
 
         // Reduce -> return the bottles to this exact variety; increase ->
         // deduct them, mirroring the original stock-in bottling.
-        if ($isBottledProduct) {
+        if ($isBottledProduct && !$directCount) {
             $this->adjustBottleStockForVariety(
                 $branchId,
                 $volume,
@@ -1203,7 +1217,8 @@ class StockManagerController extends Controller
                 'branch_stock_varieties',
                 (string) $bucket['id'],
                 ['quantity' => $oldQty],
-                ['quantity' => $newQty]
+                ['quantity' => $newQty],
+                !$directCount
             );
         }
 

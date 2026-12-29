@@ -425,6 +425,10 @@ class SmProductStockController extends SmBaseController
             $this->fail(['error' => 'Stock record not found.']);
         }
 
+        // A products-based branch (Head Quarters-Mikocheni) counts complete
+        // products. Its correction needs no bottles and pages no super-admin.
+        $directCount = $this->isProductsOnly($request);
+
         $oldQty = $stock['quantity'] ?? 0;
         $newQty = $validated['quantity'];
         $oldPrice = $stock['selling_price'] ?? 0;
@@ -506,7 +510,8 @@ class SmProductStockController extends SmBaseController
                 'branch_stock',
                 (string) $stockId,
                 ['quantity' => $oldQty],
-                ['quantity' => $newQty]
+                ['quantity' => $newQty],
+                ! $directCount
             );
         }
 
@@ -579,6 +584,10 @@ class SmProductStockController extends SmBaseController
         $productId = (int) $bucket['product_id'];
         $label = $varietyService->pickLabel((int) $bucket['volume'], (string) $bucket['variant']);
 
+        // Same rule as update(): a products-based branch counts complete
+        // products, so no super-admin notification is sent for the change.
+        $directCount = $this->isProductsOnly($request);
+
         $varietyService->updateRow((int) $bucket['id'], $newQty, $newPrice, $newCost);
         $varietyService->syncAggregateQuantity($branchId, $productId, $newQty - $oldQty);
 
@@ -622,7 +631,8 @@ class SmProductStockController extends SmBaseController
                 'branch_stock_varieties',
                 (string) $bucket['id'],
                 ['quantity' => $oldQty],
-                ['quantity' => $newQty]
+                ['quantity' => $newQty],
+                ! $directCount
             );
         }
 
