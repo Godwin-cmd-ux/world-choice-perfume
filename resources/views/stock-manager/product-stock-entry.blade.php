@@ -26,6 +26,7 @@
                     {{-- The category is preselected when arriving from the low-stock
                          list, so the product below resolves without a second choice. --}}
                     <option value="Oil Fragrance" {{ old('category', $preselectCategory ?? null) == 'Oil Fragrance' ? 'selected' : '' }}>Oil Fragrance</option>
+                    <option value="Pure Oil" {{ old('category', $preselectCategory ?? null) == 'Pure Oil' ? 'selected' : '' }}>Pure Oil</option>
                     <option value="Brand Perfume" {{ old('category', $preselectCategory ?? null) == 'Brand Perfume' ? 'selected' : '' }}>Brand Perfume</option>
                     <option value="Measured Brand perfume" {{ old('category', $preselectCategory ?? null) == 'Measured Brand perfume' ? 'selected' : '' }}>Measured Brand perfume</option>
                     <option value="Topwear" {{ old('category', $preselectCategory ?? null) == 'Topwear' ? 'selected' : '' }}>Topwear</option>
@@ -188,7 +189,8 @@ const VARIANT_LABELS = {
     box_nologo_black: 'With Box · No Logo · Black',
     box_nologo_white: 'With Box · No Logo · White',
     no_box: 'Without Box',
-    plain: 'Plain (no details)'
+    plain: 'Plain (no details)',
+    plastic: '100ml (Plastic)'
 };
 const DETAIL_VOLUMES = ['30', '50', '100'];
 const VARIANT_KEYS = ['box_logo', 'box_logo_yellow', 'box_logo_black', 'box_nologo_black', 'box_nologo_white', 'no_box', 'plain'];
@@ -203,11 +205,11 @@ function isMeasuredBrandPerfume() {
     return currentCategory() === 'Measured Brand perfume';
 }
 
-// Several item lines are only meaningful for oil fragrance, where the same
-// product is bottled in different volumes. Brand perfume and Measured Brand
-// perfume stay on one line.
+// Several item lines are only meaningful for oil fragrance (and pure oil),
+// where the same product is bottled in different volumes. Brand perfume and
+// Measured Brand perfume stay on one line.
 function isOilFragrance() {
-    return currentCategory() === 'Oil Fragrance';
+    return currentCategory() === 'Oil Fragrance' || currentCategory() === 'Pure Oil';
 }
 
 function supportsMultipleLines() {
@@ -252,8 +254,6 @@ function matchingProducts() {
         return [];
     }
 
-    const productCategory = category === 'Measured Brand perfume' ? 'Brand Perfume' : category;
-
     // Spaces are kept as separate search terms, so "reef 33" finds
     // "Reef 33" just as easily as a single word does.
     const terms = (document.getElementById('product_search').value || '')
@@ -262,7 +262,13 @@ function matchingProducts() {
         .filter(Boolean);
 
     return (allProducts || []).filter(function (p) {
-        if ((p.category || '') !== productCategory) {
+        const pc = p.category || '';
+        // Measured Brand perfume bottles Brand Perfume products; Pure Oil uses
+        // oil fragrance products (or a product saved as Pure Oil).
+        const matches = category === 'Measured Brand perfume' ? pc === 'Brand Perfume'
+            : category === 'Pure Oil' ? (pc === 'Pure Oil' || pc === 'Oil Fragrance')
+            : pc === category;
+        if (!matches) {
             return false;
         }
         const haystack = ((p.name || '') + ' ' + (p.brand || '')).toLowerCase();
@@ -583,7 +589,15 @@ function refreshVariantOptions(line, preselectVariant) {
     }
 
     const buckets = bottleVariants[volume] || {};
-    VARIANT_KEYS.forEach(function (key) {
+    // Extra buckets the branch has (e.g. 100ml Plastic at Kinondoni and Dodoma)
+    // sit after the standard list.
+    const keys = VARIANT_KEYS.slice();
+    Object.keys(buckets).forEach(function (key) {
+        if (!keys.includes(key)) {
+            keys.push(key);
+        }
+    });
+    keys.forEach(function (key) {
         const opt = document.createElement('option');
         opt.value = key;
         opt.textContent = (VARIANT_LABELS[key] || key) + ' — ' + (buckets[key] || 0) + ' in stock';

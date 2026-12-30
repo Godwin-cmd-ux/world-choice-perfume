@@ -35,6 +35,7 @@ export default function SmBottleStock() {
   const [volume, setVolume] = useState('50ml');
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
+  const [bottleType, setBottleType] = useState<'glass' | 'plastic'>('glass');
   const [hasBox, setHasBox] = useState<'' | 'yes' | 'no'>('');
   const [hasLogo, setHasLogo] = useState<'' | 'yes' | 'no'>('');
   const [logoColor, setLogoColor] = useState('');
@@ -51,6 +52,9 @@ export default function SmBottleStock() {
 
   const volumes = data?.volumes ?? ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
   const activeVolume = volumes.includes(volume) ? volume : volumes[0];
+  // 100ml (Plastic) is available at Kinondoni and Dodoma only.
+  const canUsePlastic100 = activeVolume === '100ml' && !!data?.scope?.allows_plastic_100ml;
+  const isPlastic = canUsePlastic100 && bottleType === 'plastic';
   const activeBrokenVolume = volumes.includes(brokenVolume) ? brokenVolume : volumes[0];
 
   const run = async (fn: () => Promise<unknown>, after?: () => void) => {
@@ -190,7 +194,18 @@ export default function SmBottleStock() {
               </ChipRow>
               <AuthField label="Quantity" value={quantity} onChangeText={setQuantity} placeholder="e.g. 100" icon="layers-outline" keyboardType="number-pad" error={fieldErrors.quantity} />
               <AuthField label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Delivery, purchase…" icon="document-text-outline" error={fieldErrors.reason} />
-              {Number(activeVolume) === 10 ? (
+              {canUsePlastic100 ? (
+                <>
+                  <Text style={styles.label}>Bottle variety</Text>
+                  <ChipRow>
+                    <Chip label="Glass (with box / logo)" active={!isPlastic} onPress={() => setBottleType('glass')} />
+                    <Chip label="100ml (Plastic)" active={isPlastic} onPress={() => setBottleType('plastic')} />
+                  </ChipRow>
+                </>
+              ) : null}
+              {isPlastic ? (
+                <Text style={styles.label}>100ml (Plastic) bottles have no box or logo.</Text>
+              ) : Number(activeVolume) === 10 ? (
                 <Text style={styles.label}>10ml bottles come with Box and Logo (no color variation).</Text>
               ) : [30, 50, 100].includes(Number(activeVolume)) ? (
                 <>
@@ -233,9 +248,10 @@ export default function SmBottleStock() {
                         volume: activeVolume,
                         quantity: Number(quantity),
                         reason: reason || undefined,
-                        has_box: hasBox || undefined,
-                        has_logo: hasLogo || undefined,
-                        logo_color: (logoColor as 'yellow' | 'black' | 'white') || undefined,
+                        bottle_type: canUsePlastic100 ? bottleType : undefined,
+                        has_box: isPlastic ? undefined : hasBox || undefined,
+                        has_logo: isPlastic ? undefined : hasLogo || undefined,
+                        logo_color: isPlastic ? undefined : (logoColor as 'yellow' | 'black' | 'white') || undefined,
                       }),
                     () => {
                       setQuantity('');

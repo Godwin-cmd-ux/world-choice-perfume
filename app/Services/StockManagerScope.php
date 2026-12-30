@@ -207,6 +207,26 @@ class StockManagerScope
             : ['6ml', '10ml', '12ml', '30ml', '50ml', '100ml'];
     }
 
+    /** Branches that use the 100ml plastic bottle and may stock it in. */
+    public const PLASTIC_100ML_BRANCHES = ['kinondoni branch', 'dodoma branch'];
+
+    /**
+     * True when the branch may use the 100ml (Plastic) bottle variety.
+     * Only Kinondoni and Dodoma use it; every other branch keeps the glass
+     * 100ml varieties.
+     */
+    public function allowsPlastic100ml(?int $branchId = null): bool
+    {
+        $branchId = $branchId ?? (int) ($this->user()?->branch_id ?? 0);
+        $name = $this->branchName($branchId);
+
+        if ($name === null) {
+            return false;
+        }
+
+        return in_array(mb_strtolower(trim($name)), self::PLASTIC_100ML_BRANCHES, true);
+    }
+
     /**
      * The same allowlist as plain integers, the form BottleStockService uses.
      *

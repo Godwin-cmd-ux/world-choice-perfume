@@ -170,7 +170,7 @@ class SmTransferController extends SmBaseController
                         continue;
                     }
                     $variants = [];
-                    foreach ($this->bottles->variantBuckets((int) $v) as $key) {
+                    foreach ($this->bottles->variantBuckets((int) $v, $this->allowsPlastic100ml($request)) as $key) {
                         $qty = (int) ($variantsInStock[$key] ?? 0);
                         if ($qty <= 0) {
                             continue;

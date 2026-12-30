@@ -13,7 +13,7 @@ import {
 import { COLORS, SM_ACCENT, RADIUS } from '../../lib/theme';
 import { smMenu } from '../../components/smsidebar';
 
-const CATEGORIES = ['Brand Perfume', 'Oil Fragrance', 'Measured Brand perfume', 'Topwear', 'Accessories'] as const;
+const CATEGORIES = ['Brand Perfume', 'Oil Fragrance', 'Pure Oil', 'Measured Brand perfume', 'Topwear', 'Accessories'] as const;
 const DETAIL_VOLUMES = [30, 50, 100];
 
 /**
@@ -47,7 +47,11 @@ export default function SmStockEntry() {
   const [productSearch, setProductSearch] = useState('');
   const filteredProducts = useMemo(() => {
     const productCategory = category === 'Measured Brand perfume' ? 'Brand Perfume' : category;
-    const byCategory = products.filter((p) => (p.category ?? '') === productCategory);
+    const byCategory = products.filter((p) => {
+      const pc = p.category ?? '';
+      if (category === 'Pure Oil') return pc === 'Pure Oil' || pc === 'Oil Fragrance';
+      return pc === productCategory;
+    });
     const q = productSearch.trim().toLowerCase();
     if (!q) return byCategory;
     return byCategory.filter(
@@ -60,7 +64,7 @@ export default function SmStockEntry() {
   // Availability map for the chosen oil bottle volume/variety.
   const variantStock = form?.bottleVariants ?? {};
   const volumeOptions = Object.keys(variantStock)
-    .filter((v) => !(category === 'Oil Fragrance' && v === '10'))
+    .filter((v) => !((category === 'Oil Fragrance' || category === 'Pure Oil') && v === '10'))
     .sort((a, b) => Number(a) - Number(b));
   const variantsForVolume = bottleVolume ? (variantStock[bottleVolume] ?? {}) : {};
   const needsDetails = bottleVolume ? DETAIL_VOLUMES.includes(Number(bottleVolume)) : false;
@@ -77,8 +81,8 @@ export default function SmStockEntry() {
         selling_price: Number(price),
         variety_price: varietyPrice ? Number(varietyPrice) : undefined,
         category,
-        bottle_volume: (category === 'Oil Fragrance' || category === 'Measured Brand perfume') && bottleVolume ? Number(bottleVolume) : undefined,
-        bottle_variant: (category === 'Oil Fragrance' || category === 'Measured Brand perfume') && bottleVariant ? bottleVariant : undefined,
+        bottle_volume: ((category === 'Oil Fragrance' || category === 'Pure Oil') || category === 'Measured Brand perfume') && bottleVolume ? Number(bottleVolume) : undefined,
+        bottle_variant: ((category === 'Oil Fragrance' || category === 'Pure Oil') || category === 'Measured Brand perfume') && bottleVariant ? bottleVariant : undefined,
         date_received: dateReceived,
       });
       router.back();
@@ -178,7 +182,7 @@ export default function SmStockEntry() {
         keyboardType="numeric"
         error={fieldErrors.selling_price}
       />
-      {category === 'Oil Fragrance' ? (
+      {(category === 'Oil Fragrance' || category === 'Pure Oil') ? (
         <AuthField
           label="Variety price (optional, wins over selling price)"
           value={varietyPrice}
@@ -198,7 +202,7 @@ export default function SmStockEntry() {
         error={fieldErrors.date_received}
       />
 
-      {category === 'Oil Fragrance' ? (
+      {(category === 'Oil Fragrance' || category === 'Pure Oil') ? (
         <>
           <GroupLabel>Bottle (consumed from this branch&apos;s own stock)</GroupLabel>
           <View style={styles.chipRow}>

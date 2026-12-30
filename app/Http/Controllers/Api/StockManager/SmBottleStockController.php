@@ -103,7 +103,8 @@ class SmBottleStockController extends SmBaseController
 
         $volume = $this->bottles->parseVolume((string) ($stock['volume'] ?? ''));
         $variant = (string) ($stock['variant'] ?? 'plain');
-        if (($validated['has_box'] ?? null) !== null) {
+        // A 100ml (Plastic) row keeps its variety; it has no box or logo.
+        if ($variant !== \App\Services\BottleStockService::VARIANT_PLASTIC && ($validated['has_box'] ?? null) !== null) {
             $variant = $this->bottles->variantKey($volume ?? 0, $validated['has_box'], $validated['has_logo'], $validated['logo_color']);
         }
 
@@ -174,6 +175,7 @@ class SmBottleStockController extends SmBaseController
             'volume' => 'required|in:' . implode(',', $volumes),
             'quantity' => 'required|integer|min:1',
             'reason' => 'nullable|string|max:255',
+            'bottle_type' => 'nullable|in:glass,plastic',
             'has_box' => 'nullable|in:yes,no',
             'has_logo' => 'nullable|in:yes,no',
             'logo_color' => 'nullable|in:yellow,black,white',
@@ -181,14 +183,23 @@ class SmBottleStockController extends SmBaseController
 
         $volume = $this->bottles->parseVolume((string) $validated['volume']);
         $hasBox = $hasLogo = $logoColor = null;
+        $plastic = ($validated['bottle_type'] ?? null) === 'plastic';
 
-        // 10ml: fixed With Box + With Logo, no color variation.
-        // 30/50/100ml carry the box/logo/color detail flow; 6ml and 12ml do not.
-        if ($volume === 10) {
+        // 100ml (Plastic): no box, no logo. Kinondoni and Dodoma only.
+        if ($plastic) {
+            if ($volume !== 100) {
+                $this->fail(['bottle_type' => 'Plastic bottles are only available in 100ml.']);
+            }
+            if (! $this->allowsPlastic100ml($request)) {
+                $this->fail(['bottle_type' => 'Plastic 100ml bottles are not available for your branch.']);
+            }
+        } elseif ($volume === 10) {
+            // 10ml: fixed With Box + With Logo, no color variation.
             $hasBox = 'yes';
             $hasLogo = 'yes';
             $logoColor = null;
         } elseif ($this->bottles->volumeHasDetails($volume)) {
+            // 30/50/100ml carry the box/logo/color detail flow; 6ml and 12ml do not.
             $hasBox = $validated['has_box'] ?? null;
 
             if ($hasBox === 'yes') {
@@ -211,7 +222,9 @@ class SmBottleStockController extends SmBaseController
             }
         }
 
-        $variant = $this->bottles->variantKey($volume, $hasBox, $hasLogo, $logoColor);
+        $variant = $plastic
+            ? \App\Services\BottleStockService::VARIANT_PLASTIC
+            : $this->bottles->variantKey($volume, $hasBox, $hasLogo, $logoColor);
         $label = $this->bottles->volumeLabel($volume);
         $now = now()->toIso8601String();
 
@@ -318,7 +331,7 @@ class SmBottleStockController extends SmBaseController
 
         return response()->json([
             'volumes' => $this->allowedBottleVolumes($request),
-            'bottleVariants' => $this->bottles->variantStock($branchId, $this->allowedBottleVolumeNumbers($request)),
+            'bottleVariants' => $this->bottles->variantStock($branchId, $this->allowedBottleVolumeNumbers($request), $this->allowsPlastic100ml($request)),
             'scope' => $this->scopePayload($request),
         ]);
     }

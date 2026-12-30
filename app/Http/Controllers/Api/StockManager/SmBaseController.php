@@ -172,6 +172,12 @@ abstract class SmBaseController extends Controller
         return array_map(fn ($label) => (int) $label, $this->allowedBottleVolumes($request));
     }
 
+    /** Website: StockManagerScope::allowsPlastic100ml() for the manager's own branch. */
+    protected function allowsPlastic100ml(Request $request): bool
+    {
+        return $this->scope->allowsPlastic100ml($this->ownBranchId($request));
+    }
+
     /** Keep bottle rows/movements inside the active branch's volume allowlist. */
     protected function filterByAllowedBottleVolumes(array $rows, Request $request): array
     {
@@ -270,6 +276,8 @@ abstract class SmBaseController extends Controller
             'can_bottle_accessories' => !$this->isProductsOnly($request),
             'can_transfer_bottle' => !$this->isProductsOnly($request),
             'bottle_volumes' => $this->allowedBottleVolumes($request),
+            // 100ml (Plastic) bottle variety: Kinondoni and Dodoma only.
+            'allows_plastic_100ml' => $this->allowsPlastic100ml($request),
             'own_branch_id' => $ownBranchId,
             'branch_id' => $this->activeBranchId($request),
             'branch_name' => $this->scope->branchName($this->activeBranchId($request)),

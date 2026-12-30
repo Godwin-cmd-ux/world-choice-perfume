@@ -167,7 +167,7 @@ class SmProductStockController extends SmBaseController
             'products' => $products,
             'preselectProductId' => $preselect['id'] ?? null,
             'preselectCategory' => $preselect['category'] ?? null,
-            'bottleVariants' => $this->bottles->variantStock($bottleBranchId),
+            'bottleVariants' => $this->bottles->variantStock($bottleBranchId, null, $this->allowsPlastic100ml($request)),
             'bottleVariantsBranchName' => $this->scope->branchName($bottleBranchId),
             'is_products_only' => $this->isProductsOnly($request),
         ]);
@@ -183,7 +183,7 @@ class SmProductStockController extends SmBaseController
             'unit_cost' => 'nullable|numeric|min:0',
             'selling_price' => 'required|numeric|min:0',
             'variety_price' => 'nullable|numeric|min:0',
-            'category' => 'required|in:Oil Fragrance,Brand Perfume,Measured Brand perfume,Topwear,Accessories',
+            'category' => 'required|in:Oil Fragrance,Pure Oil,Brand Perfume,Measured Brand perfume,Topwear,Accessories',
             'bottle_volume' => 'nullable|integer|in:6,10,12,30,50,100',
             'bottle_variant' => 'nullable|string|max:32',
             'date_received' => 'required|date',
@@ -194,10 +194,16 @@ class SmProductStockController extends SmBaseController
         $bottleVolume = $validated['bottle_volume'] ?? null;
         $variant = null;
 
-        // Oil fragrance and Measured Brand perfume entries consume empty bottles.
-        if ($category === 'Oil Fragrance') {
+        // Pure Oil is stocked like Oil Fragrance: bottle volume and variety are
+        // required and empty bottles come from this branch's bottle stock.
+        $isOilCategory = in_array($category, ['Oil Fragrance', 'Pure Oil'], true);
+        $isBottledCategory = in_array($category, ['Oil Fragrance', 'Pure Oil', 'Measured Brand perfume'], true);
+        $withPlastic100 = $this->allowsPlastic100ml($request);
+
+        // Oil fragrance (and pure oil) and Measured Brand perfume entries consume empty bottles.
+        if ($isOilCategory) {
             if (empty($bottleVolume)) {
-                $this->fail(['bottle_volume' => 'Bottle volume is required for Oil Fragrance entries.']);
+                $this->fail(['bottle_volume' => 'Bottle volume is required for ' . $category . ' entries.']);
             }
 
             $bottleVolume = (int) $bottleVolume;
@@ -211,7 +217,7 @@ class SmProductStockController extends SmBaseController
                 $variant = 'plain';
             }
 
-            $variantStock = $this->bottles->variantStock($branchId);
+            $variantStock = $this->bottles->variantStock($branchId, null, $withPlastic100);
             $available = $variantStock[$bottleVolume][$variant] ?? 0;
 
             if ($available < $validated['quantity']) {
@@ -228,7 +234,7 @@ class SmProductStockController extends SmBaseController
             $bottleVolume = 10;
             $variant = \App\Services\BottleStockService::VARIANT_BOX_LOGO;
 
-            $variantStock = $this->bottles->variantStock($branchId);
+            $variantStock = $this->bottles->variantStock($branchId, null, $withPlastic100);
             $available = $variantStock[$bottleVolume][$variant] ?? 0;
 
             if ($available < $validated['quantity']) {
@@ -247,12 +253,12 @@ class SmProductStockController extends SmBaseController
         $unitCost = $category === 'Measured Brand perfume'
             ? round($productUnitCost * 0.1, 2)
             : $productUnitCost;
-        if ($category === 'Oil Fragrance' && $bottleVolume && $varietyPrice > 0) {
+        if ($isOilCategory && $bottleVolume && $varietyPrice > 0) {
             $effectivePrice = $varietyPrice;
         }
         // Measured Brand perfume unit cost/selling price are entered by the stock manager.
 
-        $hasVarietyLine = in_array($category, ['Oil Fragrance', 'Measured Brand perfume'], true) && !empty($bottleVolume);
+        $hasVarietyLine = $isBottledCategory && !empty($bottleVolume);
 
         $existing = $this->supabase->findOne('branch_stock', [
             'branch_id' => $branchId,
@@ -324,10 +330,10 @@ class SmProductStockController extends SmBaseController
 
         // Auto-outstock the empty bottles used for this bottling and record
         // the per-product variety breakdown.
-        if (in_array($category, ['Oil Fragrance', 'Measured Brand perfume'], true) && $bottleVolume) {
+        if ($isBottledCategory && $bottleVolume) {
             $reason = $category === 'Measured Brand perfume'
                 ? 'Auto outstock for measured brand perfume stock entry'
-                : 'Auto outstock for oil fragrance stock entry';
+                : 'Auto outstock for ' . strtolower($category) . ' stock entry';
 
             $this->bottles->deduct(
                 $branchId,
@@ -442,7 +448,8 @@ class SmProductStockController extends SmBaseController
         // (largest buckets take the difference — no variety was stated).
         if ($newQty != $oldQty) {
             $product = $this->supabase->findOne('products', ['id' => $stock['product_id']]);
-            $isBottledStock = ($product['category'] ?? '') === 'Oil Fragrance' || ($stock['category'] ?? '') === 'Measured Brand perfume';
+            $isBottledStock = ($product['category'] ?? '') === 'Oil Fragrance'
+                || in_array($stock['category'] ?? '', ['Measured Brand perfume', 'Pure Oil'], true);
             if ($isBottledStock) {
                 $varietyService = new ProductVarietyStockService($this->supabase);
                 $buckets = $varietyService->stockFor($branchId, (int) $stock['product_id']);

@@ -75,7 +75,12 @@ const BROKEN_LABELS = {
     'box_nologo_white': 'With Box · No Logo · White',
     'no_box': 'Without Box',
     'plain': 'No details',
+    'plastic': '100ml (Plastic)',
 };
+const BROKEN_KEYS = ['box_logo', 'box_logo_yellow', 'box_logo_black', 'box_nologo_black', 'box_nologo_white', 'no_box', 'plain'];
+@if($plastic100ml ?? false)
+BROKEN_KEYS.push('plastic');
+@endif
 let brokenVolume = document.querySelector('select[name="volume"]');
 let brokenVariantField = document.getElementById('variant-field');
 let brokenVariantSelect = brokenVariantField.querySelector('select[name="variant"]');
@@ -91,7 +96,7 @@ function refreshBrokenVariants() {
     }
     const buckets = BROKEN_VARIANTS[vol.replace('ml', '')] || {};
     let html = '<option value="">Any available variant</option>';
-    const keys = ['box_logo', 'box_logo_yellow', 'box_logo_black', 'box_nologo_black', 'box_nologo_white', 'no_box', 'plain'];
+    const keys = BROKEN_KEYS;
     keys.forEach(k => {
         const q = buckets[k] || 0;
         if (q > 0) {

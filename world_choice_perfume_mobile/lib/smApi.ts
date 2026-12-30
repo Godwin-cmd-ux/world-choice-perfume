@@ -32,6 +32,8 @@ export interface SmScope {
   can_bottle_accessories?: boolean;
   can_transfer_bottle?: boolean;
   bottle_volumes?: string[];
+  /** True for Kinondoni and Dodoma: they may stock in 100ml (Plastic). */
+  allows_plastic_100ml?: boolean;
   own_branch_id: number;
   branch_id: number;
   branch_name: string | null;
@@ -251,6 +253,8 @@ export interface SmBottleStockInFields {
   volume: string;
   quantity: number;
   reason?: string;
+  /** 100ml only: plastic has no box or logo. Kinondoni and Dodoma only. */
+  bottle_type?: 'glass' | 'plastic';
   has_box?: 'yes' | 'no';
   has_logo?: 'yes' | 'no';
   logo_color?: 'yellow' | 'black' | 'white';

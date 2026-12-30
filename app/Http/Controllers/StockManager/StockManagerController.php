@@ -600,16 +600,16 @@ class StockManagerController extends Controller
 
         $branchId = auth()->user()->branch_id;
 
-        // Oil fragrance entries consume empty bottles from the manager's own
-        // branch. Head Quarters bottles with its own bottle stock, so the
-        // variety dropdown reflects this branch's availability.
+        // Oil fragrance (and pure oil) entries consume empty bottles from the
+        // manager's own branch. Head Quarters bottles with its own bottle stock,
+        // so the variety dropdown reflects this branch's availability.
         $bottleBranchId = $this->bottleSourceBranchId($branchId);
 
         return view('stock-manager.product-stock-entry', [
             'products' => collect($products)->map(fn($p) => (object) $p),
             'preselectProductId' => $preselect['id'] ?? null,
             'preselectCategory' => $preselect['category'] ?? null,
-            'bottleVariants' => $this->bottles->variantStock($bottleBranchId),
+            'bottleVariants' => $this->bottles->variantStock($bottleBranchId, null, $this->scope->allowsPlastic100ml($bottleBranchId)),
             'bottleVariantsBranchName' => $this->scope->branchName($bottleBranchId),
         ]);
     }
@@ -626,7 +626,7 @@ class StockManagerController extends Controller
     {
         $validated = $request->validate([
             'product_id' => 'required',
-            'category' => 'required|in:Oil Fragrance,Brand Perfume,Measured Brand perfume,Topwear,Accessories',
+            'category' => 'required|in:Oil Fragrance,Pure Oil,Brand Perfume,Measured Brand perfume,Topwear,Accessories',
             'date_received' => 'required|date',
             'items' => 'required|array|min:1',
             'items.*.quantity' => 'required|integer|min:1',
@@ -641,6 +641,12 @@ class StockManagerController extends Controller
 
         $branchId = auth()->user()->branch_id;
         $category = $validated['category'];
+
+        // Pure Oil is stocked the same way as Oil Fragrance: bottle volume and
+        // variety are required, several item lines are allowed, and empty
+        // bottles are taken from this branch's bottle stock.
+        $isOilCategory = in_array($category, ['Oil Fragrance', 'Pure Oil'], true);
+        $isBottledCategory = in_array($category, ['Oil Fragrance', 'Pure Oil', 'Measured Brand perfume'], true);
 
         // Item lines exist for oil fragrance only, where one product is bottled
         // in several volumes. Other categories are single entries.
@@ -658,8 +664,8 @@ class StockManagerController extends Controller
         // Empty bottles always come from this branch's own bottle stock.
         $bottleSourceBranchId = $this->bottleSourceBranchId($branchId);
 
-        $variantStock = in_array($category, ['Oil Fragrance', 'Measured Brand perfume'], true)
-            ? $this->bottles->variantStock($bottleSourceBranchId)
+        $variantStock = $isBottledCategory
+            ? $this->bottles->variantStock($bottleSourceBranchId, null, $this->scope->allowsPlastic100ml($bottleSourceBranchId))
             : [];
 
         // Measured Brand perfume unit cost/selling price are entered by the stock manager.
@@ -681,10 +687,10 @@ class StockManagerController extends Controller
                 : null;
             $variant = null;
 
-            // Oil fragrance and Measured Brand perfume lines consume empty bottles.
-            if ($category === 'Oil Fragrance') {
+            // Oil fragrance (and pure oil) and Measured Brand perfume lines consume empty bottles.
+            if ($isOilCategory) {
                 if (empty($bottleVolume)) {
-                    return back()->withErrors(['items.' . $index . '.bottle_volume' => 'Bottle volume is required for Oil Fragrance entries.'])->withInput();
+                    return back()->withErrors(['items.' . $index . '.bottle_volume' => 'Bottle volume is required for ' . $category . ' entries.'])->withInput();
                 }
 
                 // 30/50/100ml bottles carry box/logo/color details — the specific
@@ -702,7 +708,7 @@ class StockManagerController extends Controller
                 $variant = \App\Services\BottleStockService::VARIANT_BOX_LOGO;
             }
 
-            if (in_array($category, ['Oil Fragrance', 'Measured Brand perfume'], true) && $bottleVolume) {
+            if ($isBottledCategory && $bottleVolume) {
                 // Two lines can bottle the same volume and variety; their demand
                 // adds up against the single bucket they both draw from.
                 $bucketKey = $bottleVolume . '|' . $variant;
@@ -722,7 +728,7 @@ class StockManagerController extends Controller
             // otherwise the line keeps the price typed on it.
             $varietyPrice = (float) ($item['variety_price'] ?? 0);
             $effectivePrice = (float) $item['selling_price'];
-            if ($category === 'Oil Fragrance' && $bottleVolume && $varietyPrice > 0) {
+            if ($isOilCategory && $bottleVolume && $varietyPrice > 0) {
                 $effectivePrice = $varietyPrice;
             }
 
@@ -745,7 +751,7 @@ class StockManagerController extends Controller
 
         // Bottled varieties each carry their own unit cost/selling price.
         // Do not mix them into the aggregate branch_stock cost/price.
-        $hasVarietyLines = in_array($category, ['Oil Fragrance', 'Measured Brand perfume'], true)
+        $hasVarietyLines = $isBottledCategory
             && collect($lines)->contains(fn ($line) => !empty($line['bottle_volume']));
 
         $lastLine = end($lines);
@@ -824,10 +830,10 @@ class StockManagerController extends Controller
 
             // Auto-outstock empty bottles used to bottle this line, from the
             // exact variety bucket chosen on the form.
-            if (in_array($category, ['Oil Fragrance', 'Measured Brand perfume'], true) && $line['bottle_volume']) {
+            if ($isBottledCategory && $line['bottle_volume']) {
                 $reason = $category === 'Measured Brand perfume'
                     ? 'Auto outstock for measured brand perfume stock entry'
-                    : 'Auto outstock for oil fragrance stock entry';
+                    : 'Auto outstock for ' . strtolower($category) . ' stock entry';
 
                 $this->bottles->deduct(
                     $bottleSourceBranchId,
@@ -985,7 +991,8 @@ class StockManagerController extends Controller
 
         if ($newQty != $oldQty) {
             $product = $this->supabase->findOne('products', ['id' => $stock['product_id']]);
-            $isBottledStock = ($product['category'] ?? '') === 'Oil Fragrance' || ($stock['category'] ?? '') === 'Measured Brand perfume';
+            $isBottledStock = ($product['category'] ?? '') === 'Oil Fragrance'
+                || in_array($stock['category'] ?? '', ['Measured Brand perfume', 'Pure Oil'], true);
             if ($isBottledStock) {
                 $varietyService = new \App\Services\ProductVarietyStockService($this->supabase);
                 $buckets = $varietyService->stockFor($branchId, (int) $stock['product_id']);
@@ -1415,7 +1422,8 @@ class StockManagerController extends Controller
 
         $volume = $this->bottles->parseVolume((string) ($stock['volume'] ?? ''));
         $variant = (string) ($stock['variant'] ?? 'plain');
-        if (($validated['has_box'] ?? null) !== null) {
+        // A 100ml (Plastic) row keeps its variety; it has no box or logo.
+        if ($variant !== BottleStockService::VARIANT_PLASTIC && ($validated['has_box'] ?? null) !== null) {
             $variant = $this->bottles->variantKey($volume ?? 0, $validated['has_box'], $validated['has_logo'], $validated['logo_color']);
         }
 
@@ -1481,6 +1489,7 @@ class StockManagerController extends Controller
                 'volume' => $this->volumeValidationRule($branchId),
                 'quantity' => 'required|integer|min:1',
                 'reason' => 'nullable|string|max:255',
+                'bottle_type' => 'nullable|in:glass,plastic',
                 'has_box' => 'nullable|in:yes,no',
                 'has_logo' => 'nullable|in:yes,no',
                 'logo_color' => 'nullable|in:yellow,black,white',
@@ -1488,15 +1497,24 @@ class StockManagerController extends Controller
 
             $volume = $this->bottles->parseVolume((string) $validated['volume']);
             $hasBox = $hasLogo = $logoColor = null;
+            $plastic = ($validated['bottle_type'] ?? null) === 'plastic';
 
-            // 10ml: fixed With Box + With Logo, no color variation.
-            // 30/50/100ml: With Box -> (With Logo -> Yellow/Black | No Logo -> Black/White),
-            // otherwise Without Box. 6ml and 12ml neglect the details flow.
-            if ($volume === 10) {
+            // 100ml (Plastic): no box, no logo. Kinondoni and Dodoma only.
+            if ($plastic) {
+                if ($volume !== 100) {
+                    return back()->withErrors(['bottle_type' => 'Plastic bottles are only available in 100ml.'])->withInput();
+                }
+                if (!$this->scope->allowsPlastic100ml($branchId)) {
+                    return back()->withErrors(['bottle_type' => 'Plastic 100ml bottles are not available for your branch.'])->withInput();
+                }
+            } elseif ($volume === 10) {
+                // 10ml: fixed With Box + With Logo, no color variation.
                 $hasBox = 'yes';
                 $hasLogo = 'yes';
                 $logoColor = null;
             } elseif ($this->bottles->volumeHasDetails($volume)) {
+                // 30/50/100ml: With Box -> (With Logo -> Yellow/Black | No Logo -> Black/White),
+                // otherwise Without Box. 6ml and 12ml neglect the details flow.
                 $hasBox = $validated['has_box'] ?? null;
 
                 if ($hasBox === 'yes') {
@@ -1519,7 +1537,9 @@ class StockManagerController extends Controller
                 }
             }
 
-            $variant = $this->bottles->variantKey($volume, $hasBox, $hasLogo, $logoColor);
+            $variant = $plastic
+                ? BottleStockService::VARIANT_PLASTIC
+                : $this->bottles->variantKey($volume, $hasBox, $hasLogo, $logoColor);
             $label = $this->bottles->volumeLabel($volume);
             $now = now()->toIso8601String();
 
@@ -1625,7 +1645,10 @@ class StockManagerController extends Controller
         }
 
         $volumes = $this->bottleVolumes($branchId);
-        return view('stock-manager.bottle-stock-in', ['volumes' => $volumes]);
+        return view('stock-manager.bottle-stock-in', [
+            'volumes' => $volumes,
+            'plastic100ml' => $this->scope->allowsPlastic100ml($branchId),
+        ]);
     }
 
     public function bottleBroken(Request $request)
@@ -1692,9 +1715,11 @@ class StockManagerController extends Controller
         }
 
         $volumes = $this->bottleVolumes($branchId);
+        $plastic100ml = $this->scope->allowsPlastic100ml($branchId);
         return view('stock-manager.bottle-broken', [
             'volumes' => $volumes,
-            'bottleVariants' => $this->bottles->variantStock($branchId, $this->bottleVolumeNumbers($branchId)),
+            'bottleVariants' => $this->bottles->variantStock($branchId, $this->bottleVolumeNumbers($branchId), $plastic100ml),
+            'plastic100ml' => $plastic100ml,
         ]);
     }
 

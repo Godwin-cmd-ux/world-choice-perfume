@@ -226,7 +226,7 @@ trait SmSalesSupport
                 $variant = BottleStockService::VARIANT_PLAIN;
                 if ($this->bottles->volumeHasDetails($volume)) {
                     $variant = trim((string) ($btl['variant'] ?? ''));
-                    if (! in_array($variant, $this->bottles->variantBuckets($volume), true)) {
+                    if (! in_array($variant, $this->bottles->variantBuckets($volume, true), true)) {
                         $this->fail(['empty_bottles' => "Select the box/logo/color details (variant) for {$volume}ml empty bottles."]);
                     }
                 }

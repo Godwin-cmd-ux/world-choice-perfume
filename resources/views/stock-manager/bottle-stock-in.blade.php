@@ -33,6 +33,28 @@
                 @enderror
             </div>
 
+            @if($plastic100ml ?? false)
+            {{-- 100ml has two varieties at Kinondoni and Dodoma: glass (with box/logo) or plastic. --}}
+            <div id="plastic-section" class="mb-4 hidden">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Bottle Variety *</label>
+                <div class="flex gap-3">
+                    <label class="radio-option plastic-option flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition-all border-gray-200 hover:border-gray-300">
+                        <input type="radio" name="bottle_type" value="glass" class="absolute opacity-0 w-0 h-0 p-0 m-0 border-0 overflow-hidden clip-rect" {{ old('bottle_type', 'glass') === 'glass' ? 'checked' : '' }}>
+                        <i class="fas fa-wine-bottle text-gray-400 text-base"></i>
+                        <span class="text-sm font-medium">Glass (with box / logo)</span>
+                    </label>
+                    <label class="radio-option plastic-option flex-1 flex items-center gap-2 px-4 py-3 border-2 rounded-lg cursor-pointer transition-all border-gray-200 hover:border-gray-300">
+                        <input type="radio" name="bottle_type" value="plastic" class="absolute opacity-0 w-0 h-0 p-0 m-0 border-0 overflow-hidden clip-rect" {{ old('bottle_type') === 'plastic' ? 'checked' : '' }}>
+                        <i class="fas fa-bottle-water text-gray-400 text-base"></i>
+                        <span class="text-sm font-medium">100ml (Plastic)</span>
+                    </label>
+                </div>
+                @error('bottle_type')
+                    <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
+                @enderror
+            </div>
+            @endif
+
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Quantity *</label>
                 <input type="number" name="quantity" required min="1" value="{{ old('quantity') }}"
@@ -142,6 +164,7 @@ const logoSection = document.getElementById('logo-section');
 const colorSection = document.getElementById('color-section');
 const fixed10mlNote = document.getElementById('fixed-10ml-note');
 const boxLogoCascade = document.getElementById('box-logo-cascade');
+const plasticSection = document.getElementById('plastic-section');
 
 function syncOption(input) {
     document.querySelectorAll(`input[name="${input.name}"]`).forEach(radio => {
@@ -171,11 +194,27 @@ function clearGroup(name) {
 function updateCascade() {
     const vol = volumeSelect.value;
     const isFixed10 = FIXED_DETAIL_VOLUMES.includes(vol);
-    const showDetails = isFixed10 || DETAIL_VOLUMES.includes(vol);
+    const isPlastic = selectedValue('bottle_type') === 'plastic';
+
+    // The plastic choice only exists for 100ml, and only where the branch allows it.
+    if (plasticSection) {
+        plasticSection.classList.toggle('hidden', vol !== '100ml');
+    }
+
+    const showDetails = (isFixed10 || DETAIL_VOLUMES.includes(vol)) && !isPlastic;
     detailsSection.classList.toggle('hidden', !showDetails);
 
     if (fixed10mlNote) fixed10mlNote.classList.toggle('hidden', !isFixed10);
-    if (boxLogoCascade) boxLogoCascade.classList.toggle('hidden', isFixed10);
+    if (boxLogoCascade) boxLogoCascade.classList.toggle('hidden', isFixed10 || isPlastic);
+
+    if (isPlastic) {
+        clearGroup('has_box');
+        clearGroup('has_logo');
+        clearGroup('logo_color');
+        logoSection.classList.add('hidden');
+        colorSection.classList.add('hidden');
+        return;
+    }
 
     if (!showDetails) {
         clearGroup('has_box');

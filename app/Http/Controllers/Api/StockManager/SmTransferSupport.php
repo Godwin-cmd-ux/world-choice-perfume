@@ -352,7 +352,7 @@ trait SmTransferSupport
 
                         continue;
                     }
-                    if (! in_array($varietyVariant, $this->bottles->variantBuckets($volumeInt), true)) {
+                    if (! in_array($varietyVariant, $this->bottles->variantBuckets($volumeInt, $this->scope->allowsPlastic100ml($fromBranchId)), true)) {
                         $errors[] = 'Select the bottle variety (box / logo / color) for '.($productMap[$pid]['name'] ?? 'product').'.';
 
                         continue;
@@ -443,7 +443,7 @@ trait SmTransferSupport
 
                     continue;
                 }
-                if (! in_array($variant, $this->bottles->variantBuckets($volume), true)) {
+                if (! in_array($variant, $this->bottles->variantBuckets($volume, $this->scope->allowsPlastic100ml($fromBranchId)), true)) {
                     $variant = BottleStockService::VARIANT_PLAIN;
                 }
                 $available = $stockMap[$volume.'|'.$variant] ?? 0;

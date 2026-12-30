@@ -18,6 +18,9 @@ class BottleStockService
     public const VARIANT_PLAIN = 'plain';
     // 10ml: fixed box + logo, no color variation.
     public const VARIANT_BOX_LOGO = 'box_logo';
+    // 100ml plastic bottle: no box, no logo. Shown as "100ml (Plastic)".
+    // Only branches that allow it (Kinondoni and Dodoma) can stock it in.
+    public const VARIANT_PLASTIC = 'plastic';
 
     public const VARIANT_DETAILS = [
         self::VARIANT_BOX_LOGO_YELLOW,
@@ -55,8 +58,11 @@ class BottleStockService
 
     /**
      * All variant buckets available for a volume.
+     *
+     * The 100ml plastic bucket is opt-in: only the branches that use plastic
+     * bottles (Kinondoni and Dodoma) pass $withPlastic100 = true.
      */
-    public function variantBuckets(int $volume): array
+    public function variantBuckets(int $volume, bool $withPlastic100 = false): array
     {
         if (!$this->volumeHasDetails($volume)) {
             return [self::VARIANT_PLAIN];
@@ -66,7 +72,12 @@ class BottleStockService
             return [self::VARIANT_BOX_LOGO];
         }
 
-        return array_merge(self::VARIANT_DETAILS, [self::VARIANT_NO_BOX, self::VARIANT_PLAIN]);
+        $buckets = array_merge(self::VARIANT_DETAILS, [self::VARIANT_NO_BOX, self::VARIANT_PLAIN]);
+        if ($volume === 100 && $withPlastic100) {
+            $buckets[] = self::VARIANT_PLASTIC;
+        }
+
+        return $buckets;
     }
 
     /**
@@ -117,6 +128,7 @@ class BottleStockService
             self::VARIANT_BOX_NOLOGO_BLACK => 'With Box · No Logo · Black',
             self::VARIANT_BOX_NOLOGO_WHITE => 'With Box · No Logo · White',
             self::VARIANT_NO_BOX => 'Without Box',
+            self::VARIANT_PLASTIC => '100ml (Plastic)',
             default => $this->volumeHasDetails($volume) ? 'Unclassified' : 'No details',
         };
     }
@@ -134,6 +146,7 @@ class BottleStockService
             self::VARIANT_BOX_NOLOGO_BLACK => ['has_box' => 'yes', 'has_logo' => 'no', 'logo_color' => null, 'box_color' => 'black'],
             self::VARIANT_BOX_NOLOGO_WHITE => ['has_box' => 'yes', 'has_logo' => 'no', 'logo_color' => null, 'box_color' => 'white'],
             self::VARIANT_NO_BOX => ['has_box' => 'no', 'has_logo' => null, 'logo_color' => null, 'box_color' => null],
+            self::VARIANT_PLASTIC => ['has_box' => null, 'has_logo' => null, 'logo_color' => null, 'box_color' => null],
             default => ['has_box' => null, 'has_logo' => null, 'logo_color' => null, 'box_color' => null],
         };
     }
@@ -166,12 +179,12 @@ class BottleStockService
      * Per-variant bottle stock for every supported volume.
      * Returns [volume => [variant => quantity, ...]].
      */
-    public function variantStock(int $branchId, ?array $volumes = null): array
+    public function variantStock(int $branchId, ?array $volumes = null, bool $withPlastic100 = false): array
     {
         $map = [];
         foreach ($volumes ?? self::VOLUMES as $volume) {
             $map[$volume] = [];
-            foreach ($this->variantBuckets($volume) as $key) {
+            foreach ($this->variantBuckets($volume, $withPlastic100) as $key) {
                 $map[$volume][$key] = 0;
             }
         }

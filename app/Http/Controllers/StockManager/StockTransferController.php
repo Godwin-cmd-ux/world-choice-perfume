@@ -323,7 +323,7 @@ class StockTransferController extends Controller
                         continue;
                     }
                     $variants = [];
-                    foreach ($this->bottles->variantBuckets((int) $v) as $key) {
+                    foreach ($this->bottles->variantBuckets((int) $v, $this->scope->allowsPlastic100ml($branchId)) as $key) {
                         $qty = (int) ($variantsInStock[$key] ?? 0);
                         if ($qty <= 0) {
                             continue; // Variety has no stock.
@@ -362,7 +362,7 @@ class StockTransferController extends Controller
             foreach ($choiceVolumes as $v) {
                 $variants = [];
                 if (! $productsBased) {
-                    foreach ($this->bottles->variantBuckets((int) $v) as $key) {
+                    foreach ($this->bottles->variantBuckets((int) $v, $this->scope->allowsPlastic100ml($branchId)) as $key) {
                         $variants[] = [
                             'key' => $key,
                             'label' => $this->bottles->variantLabel($key, (int) $v),
@@ -708,7 +708,7 @@ class StockTransferController extends Controller
 
                     continue;
                 }
-                if ($varietyVolume !== '' && ! in_array($varietyVariant, $this->bottles->variantBuckets($volumeInt), true)) {
+                if ($varietyVolume !== '' && ! in_array($varietyVariant, $this->bottles->variantBuckets($volumeInt, $this->scope->allowsPlastic100ml($fromBranchId)), true)) {
                     $errors[] = 'Select the bottle variety (box / logo / color) for '.($productMap[$pid]['name'] ?? 'product').'.';
 
                     continue;
@@ -809,7 +809,7 @@ class StockTransferController extends Controller
 
                     continue;
                 }
-                if (! in_array($variant, $this->bottles->variantBuckets($volume), true)) {
+                if (! in_array($variant, $this->bottles->variantBuckets($volume, $this->scope->allowsPlastic100ml($fromBranchId)), true)) {
                     $variant = BottleStockService::VARIANT_PLAIN;
                 }
                 $available = $stockMap[$volume.'|'.$variant] ?? 0;

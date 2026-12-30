@@ -72,7 +72,15 @@ class ProductVarietyStockService
                 }
                 $variants = [];
                 $volumePrices = $priceMap[$pid][(int) $v] ?? [];
-                foreach ($bottles->variantBuckets((int) $v) as $key) {
+                // Standard buckets first, then any bucket the branch stored
+                // outside the list (e.g. 100ml Plastic at Kinondoni/Dodoma).
+                $bucketKeys = $bottles->variantBuckets((int) $v);
+                foreach (array_keys($variantsInStock) as $storedKey) {
+                    if (!in_array($storedKey, $bucketKeys, true)) {
+                        $bucketKeys[] = $storedKey;
+                    }
+                }
+                foreach ($bucketKeys as $key) {
                     $qty = (int) ($variantsInStock[$key] ?? 0);
                     if ($qty <= 0) {
                         continue; // Variety has no stock.
