@@ -519,7 +519,7 @@ function syncBottleVolumeOptions(line) {
     Array.from(volumeSelect.options).forEach(function (opt) {
         if (!opt.value) return;
         const optCat = opt.getAttribute('data-cat');
-        const show = (cat === 'Oil Fragrance' && optCat === 'oil') || (cat === 'Measured Brand perfume' && optCat === 'measured');
+        const show = ((cat === 'Oil Fragrance' || cat === 'Pure Oil') && optCat === 'oil') || (cat === 'Measured Brand perfume' && optCat === 'measured');
         opt.hidden = !show;
         opt.disabled = !show;
     });
@@ -574,7 +574,7 @@ function refreshVariantOptions(line, preselectVariant) {
     const variantField = line.querySelector('.bottle-variant-field');
     const variantSelect = line.querySelector('[data-field="bottle_variant"]');
 
-    if (currentCategory() !== 'Oil Fragrance' || !volume) {
+    if (!isOilFragrance() || !volume) {
         hideVariantField(line);
         return;
     }
